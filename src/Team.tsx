@@ -7,6 +7,33 @@ import { categories, elementById, elements } from './sihf'
 import type { CSSProperties } from 'react'
 import type { Db, Player, TeamInfo } from './types'
 
+// Name, colour, new and delete for the active team; on the Team page and in Einstellungen (teams without the team admin).
+export function TeamHead({ all, active, change, onTeam }: { all: Db; active: TeamInfo; change: Change; onTeam: (id: string) => void }) {
+  const teams = all.teams ?? []
+  const setTeam = (patch: Partial<TeamInfo>) => change((db) => ({ ...db, teams: (db.teams ?? []).map((t) => (t.id === active.id ? { ...t, ...patch } : t)) }))
+  const addTeam = () => {
+    const t = newTeam(teams)
+    change((db) => ({ ...db, teams: [...(db.teams ?? []), t] })).catch(() => {})
+    onTeam(t.id) // at once, so typing the name renames the new team
+  }
+  const deleteTeam = () => {
+    const n = teamOnly(all, active.id)
+    if (!confirm(`Team «${active.name}» löschen? Dabei werden ${n.sessions} Trainings, ${n.games} Spiele, ${n.players} Spieler/innen und ${n.plans} Saisonpläne gelöscht, die nur zu diesem Team gehören. Gemeinsame Trainings bleiben bei den anderen Teams.`)) return
+    change((db) => removeTeam(db, active.id)).then(() => onTeam(teams.find((t) => t.id !== active.id)!.id), () => {})
+  }
+  return (
+    <div className="row team-head">
+      <input className="title-input" aria-label="Teamname" key={active.id} defaultValue={active.name} onBlur={(e) => {
+        const name = e.target.value.trim()
+        if (name && name !== active.name) setTeam({ name })
+      }} />
+      <input type="color" aria-label="Teamfarbe" value={active.color} onChange={(e) => setTeam({ color: e.target.value })} />
+      <button onClick={addTeam}>+ Neues Team</button>
+      {teams.length > 1 && <button className="ghost danger" onClick={deleteTeam}>Team löschen</button>}
+    </div>
+  )
+}
+
 // db: the active team's view; all: every team, for the team list and the players' other teams.
 export function Team({ db, all, team: active, change, onTeam }: { db: Db; all: Db; team: TeamInfo; change: Change; onTeam: (id: string) => void }) {
   const teams = all.teams ?? []
@@ -24,29 +51,10 @@ export function Team({ db, all, team: active, change, onTeam }: { db: Db; all: D
     ? confirm(`${p.name} aus ${active.name} entfernen? Bleibt in den anderen Teams.`) && upd(p.id, { teams: p.teams!.filter((t) => t !== active.id) })
     : confirm(`${p.name} aus dem Team entfernen? Die Anwesenheit in bisherigen Trainings und die Einteilung in Spiel-Aufstellungen werden ebenfalls entfernt.`) &&
       change((db) => removePlayer(db, p.id))
-  const setTeam = (patch: Partial<TeamInfo>) => change((db) => ({ ...db, teams: (db.teams ?? []).map((t) => (t.id === active.id ? { ...t, ...patch } : t)) }))
-  const addTeam = () => {
-    const t = newTeam(teams)
-    change((db) => ({ ...db, teams: [...(db.teams ?? []), t] })).catch(() => {})
-    onTeam(t.id) // at once, so typing the name renames the new team
-  }
-  const deleteTeam = () => {
-    const n = teamOnly(all, active.id)
-    if (!confirm(`Team «${active.name}» löschen? Dabei werden ${n.sessions} Trainings, ${n.games} Spiele, ${n.players} Spieler/innen und ${n.plans} Saisonpläne gelöscht, die nur zu diesem Team gehören. Gemeinsame Trainings bleiben bei den anderen Teams.`)) return
-    change((db) => removeTeam(db, active.id)).then(() => onTeam(teams.find((t) => t.id !== active.id)!.id), () => {})
-  }
 
   return (
     <section>
-      <div className="row team-head">
-        <input className="title-input" aria-label="Teamname" key={active.id} defaultValue={active.name} onBlur={(e) => {
-          const name = e.target.value.trim()
-          if (name && name !== active.name) setTeam({ name })
-        }} />
-        <input type="color" aria-label="Teamfarbe" value={active.color} onChange={(e) => setTeam({ color: e.target.value })} />
-        <button onClick={addTeam}>+ Neues Team</button>
-        {teams.length > 1 && <button className="ghost danger" onClick={deleteTeam}>Team löschen</button>}
-      </div>
+      <TeamHead all={all} active={active} change={change} onTeam={onTeam} />
       <div className="row">
         <h2>Spieler/innen</h2>
         <HelpButton topic="team" />

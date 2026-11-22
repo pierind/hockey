@@ -13,10 +13,11 @@ import { uid } from './scene'
 import type { Change } from './model'
 import { Season } from './Season'
 import { Sessions } from './Sessions'
+import { loadOff, saveOff, Settings } from './Settings'
 import { Team } from './Team'
 import type { Db, Drill } from './types'
 
-const TABS = [['library', 'Bibliothek'], ['collections', 'Sammlungen'], ['sessions', 'Trainings'], ['games', 'Spiele'], ['season', 'Saisonplan'], ['team', 'Team'], ['board', 'Taktiktafel'], ['dashboard', 'Auswertung'], ['help', 'Hilfe']] as const
+const TABS = [['library', 'Bibliothek'], ['collections', 'Sammlungen'], ['sessions', 'Trainings'], ['games', 'Spiele'], ['season', 'Saisonplan'], ['team', 'Team'], ['board', 'Taktiktafel'], ['dashboard', 'Auswertung'], ['help', 'Hilfe'], ['settings', 'Einstellungen']] as const
 type Tab = (typeof TABS)[number][0]
 
 export function App() {
@@ -36,6 +37,11 @@ export function App() {
   const pickTeam = (id: string) => {
     setTeamId(id)
     try { localStorage.setItem('hockey-team', id) } catch { /* not remembered */ }
+  }
+  const [off, setOff] = useState(loadOff)
+  const pickOff = (o: string[]) => {
+    setOff(o)
+    saveOff(o)
   }
   useEffect(() => {
     if (pending) importDialog.current?.showModal()
@@ -142,7 +148,7 @@ export function App() {
             HockeyCoach
           </h1>
           <nav className="tabs" aria-label="Bereiche">
-            {TABS.map(([t, label]) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{label}</button>)}
+            {TABS.filter(([t]) => !off.includes(t)).map(([t, label]) => <button key={t} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>{label}</button>)}
           </nav>
           <div className="app-actions">
             <label className="team-switch" style={{ '--team': team.color } as CSSProperties}>
@@ -190,9 +196,10 @@ export function App() {
         {tab === 'team' && <Team db={view} all={db} team={team} change={teamChange} onTeam={pickTeam} />}
         {tab === 'board' && <Board />}
         {tab === 'help' && <Help />}
+        {tab === 'settings' && <Settings off={off} onChange={pickOff} all={db} active={team} change={change} onTeam={pickTeam} />}
       </div>
       {tab === 'games' && <Games db={view} change={teamChange} />}
-      {tab === 'sessions' && <Sessions db={view} players={db.players ?? []} team={team.id} change={teamChange} onEditEntry={(sessionId, e) => setEditing({ drill: { ...structuredClone(e.drill), id: uid() }, variant: { sessionId, entryId: e.id, title: e.drill.title } })} />}
+      {tab === 'sessions' && <Sessions db={view} players={db.players ?? []} attendance={!off.includes('team')} team={team.id} change={teamChange} onEditEntry={(sessionId, e) => setEditing({ drill: { ...structuredClone(e.drill), id: uid() }, variant: { sessionId, entryId: e.id, title: e.drill.title } })} />}
       </main>
       </div>
     </>

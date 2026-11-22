@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { HelpButton } from './Help'
-import { LINEUP_SLOTS, gameTitle, setSlot } from './model'
+import { LINEUP_SLOTS, gameTitle, longDate, setSlot } from './model'
 import type { Change } from './model'
 import { uid } from './scene'
-import { CalendarButton } from './Sessions'
+import { CalendarButton, PrintButton } from './Sessions'
 import type { Db, Game, Player } from './types'
 
 const playerName = (p: Player) => `${p.number ?? ''} ${p.name}`.trim()
@@ -34,7 +34,7 @@ export function Games({ db, change }: { db: Db; change: Change }) {
           {[...games].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999')).map((g) => (
             <li key={g.id} className="row">
               <button className="link" onClick={() => setOpenId(g.id)}>{gameTitle(g)}</button>
-              <span>{g.date ?? 'ohne Datum'}{g.start && ` · ${g.start}`} · {Object.keys(g.lineup).length} eingeteilt</span>
+              <span>{g.date ?? 'ohne Datum'}{g.start && ` · ${g.start}`}{g.venue && ` · ${g.venue}`} · {Object.keys(g.lineup).length} eingeteilt</span>
               <button className="ghost danger" onClick={() => confirm(`Spiel «${gameTitle(g)}» löschen?`) && change((db) => ({ ...db, games: (db.games ?? []).filter((x) => x.id !== g.id) }))}>Löschen</button>
             </li>
           ))}
@@ -49,7 +49,7 @@ function GameEditor({ g, db, upd, onBack }: { g: Game; db: Db; upd: (fn: (g: Gam
   const others = (db.games ?? []).filter((x) => x.id !== g.id && Object.keys(x.lineup).length)
   const byId = new Map(team.map((p) => [p.id, p]))
   const unplaced = team.filter((p) => !Object.values(g.lineup).includes(p.id))
-  const when = [g.date, g.start].filter(Boolean).join(' · ')
+  const teams = db.teams ?? []
 
   return (
     <>
@@ -58,7 +58,7 @@ function GameEditor({ g, db, upd, onBack }: { g: Game; db: Db; upd: (fn: (g: Gam
           <button className="ghost" onClick={onBack}>← Alle Spiele</button>
           <span className="spacer" />
           <HelpButton topic="games" />
-          <button onClick={() => print()}>Drucken / PDF</button>
+          <PrintButton title={`Spiel ${gameTitle(g)}`} date={g.date} />
         </div>
         <header className="session-head">
           <h2>{gameTitle(g)}</h2>
@@ -74,6 +74,10 @@ function GameEditor({ g, db, upd, onBack }: { g: Game; db: Db; upd: (fn: (g: Gam
             <option value="home">Heim</option>
             <option value="away">Auswärts</option>
           </select></label>
+          <label className="field">Eishalle <input defaultValue={g.venue ?? ''} onBlur={(e) => {
+            const venue = e.target.value.trim() || undefined
+            if (venue !== g.venue) upd((g) => ({ ...g, venue }))
+          }} /></label>
           <label className="field">Datum <input type="date" value={g.date ?? ''} onChange={(e) => {
             const date = e.target.value || undefined
             upd((g) => ({ ...g, date }))
@@ -129,9 +133,13 @@ function GameEditor({ g, db, upd, onBack }: { g: Game; db: Db; upd: (fn: (g: Gam
           }} />
         </label>
       </section>
-      <div className="print-only">
-        <h1>Spiel: {gameTitle(g)}</h1>
-        {when && <p>{when}</p>}
+      <div className="print-only sheet">
+        <header className="sheet-head">
+          {teams.length > 1 && <p className="sheet-teams">{teams.find((t) => t.id === g.team)?.name}</p>}
+          <h1>Spiel: {gameTitle(g)}</h1>
+          <p>{[g.date && longDate(g.date), g.start, g.venue].filter(Boolean).join(' · ')}</p>
+          {g.notes && <p className="pre">{g.notes}</p>}
+        </header>
         <table className="lineup">
           <tbody>
             {LINEUP_SLOTS.map(({ line, slots }) => (
@@ -146,7 +154,6 @@ function GameEditor({ g, db, upd, onBack }: { g: Game; db: Db; upd: (fn: (g: Gam
           </tbody>
         </table>
         {unplaced.length > 0 && <p><strong>Nicht eingeteilt:</strong> {unplaced.map(playerName).join(', ')}</p>}
-        {g.notes && <p className="pre">{g.notes}</p>}
       </div>
     </>
   )

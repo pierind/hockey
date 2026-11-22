@@ -315,10 +315,12 @@ test('toIcs exports dated trainings with times, escaping and folding', () => {
 })
 
 test('toIcs exports dated games as 2-hour events', () => {
-  const lines = toIcs([], [{ id: 'g', opponent: 'EHC Chur', away: true, date: '2026-10-18', start: '14:00', lineup: {} }, { id: 'h', opponent: 'X', lineup: {} }]).split('\r\n')
+  const lines = toIcs([], [{ id: 'g', opponent: 'EHC Chur', away: true, venue: 'Eishalle Obersee, Lachen', date: '2026-10-18', start: '14:00', lineup: {} }, { id: 'h', opponent: 'X', lineup: {} }]).split('\r\n')
   expect(lines.filter((l) => l === 'BEGIN:VEVENT')).toHaveLength(1)
   expect(lines).toContain('SUMMARY:Spiel: Auswärts bei EHC Chur')
   expect(lines).toContain('DURATION:PT120M')
+  expect(lines).toContain('LOCATION:Eishalle Obersee\\, Lachen')
+  expect(lines.filter((l) => l.startsWith('LOCATION:'))).toHaveLength(1)
 })
 
 test('line-up: a player holds one slot; removing a player clears line-ups and attendance', () => {
@@ -335,6 +337,8 @@ test('line-up: a player holds one slot; removing a player clears line-ups and at
   expect(after.players!.map((p) => p.id)).toEqual(['p2'])
   expect(() => validateDb(after)).not.toThrow()
   expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', lineup: { 'F1-LW': 'p1' } }] })).toThrow('Aufstellung')
+  expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', venue: 'Obersee', lineup: {} }] })).not.toThrow()
+  expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', venue: 3, lineup: {} }] })).toThrow()
   expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', lineup: { X9: 'p2' } }] })).toThrow('Aufstellung')
   expect(gameTitle({ id: 'g', opponent: 'Chur', lineup: {} })).toBe('Heim gegen Chur')
 })

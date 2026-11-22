@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { download } from './db'
 import { HelpButton } from './Help'
 import { CategoryFilter, DrillFinder, DrillSummary, Picture } from './Library'
-import { addEntries, blockMinutes, CHANGE_MINUTES, categoryCollections, clock, drillSections, duplicateSession, filterSessions, fromTemplate, groupPlayers, monthKey, monthLabel, moveIndex, needs, postenZones, timeline, ZONES, toIcs, totalMinutes } from './model'
+import { addEntries, longDate, blockMinutes, CHANGE_MINUTES, categoryCollections, clock, drillSections, duplicateSession, filterSessions, fromTemplate, groupPlayers, monthKey, monthLabel, moveIndex, needs, postenZones, timeline, ZONES, toIcs, totalMinutes } from './model'
 import type { Change } from './model'
 import { Rink } from './Rink'
 import { RunMode } from './RunMode'
@@ -20,11 +20,26 @@ export const CalendarButton = ({ db }: { db: Db }) =>
     ? <button onClick={() => download('eishockey-kalender.ics', 'text/calendar', toIcs(db.sessions, db.games ?? []))}>Kalender (.ics)</button>
     : null
 
+// Prints the page; the browser proposes the page title as the PDF file name, so it is set to the training/game for the moment.
+// The date goes first (ISO), so saved PDFs sort by date.
+export const PrintButton = ({ title, date }: { title: string; date?: string }) => (
+  <button className="icon-btn" aria-label="Drucken / PDF" title="Drucken / PDF" onClick={() => {
+    const app = document.title
+    document.title = [date, title].filter(Boolean).join(' ') || app
+    addEventListener('afterprint', () => { document.title = app }, { once: true })
+    print()
+  }}>
+    <svg viewBox="0 0 24 24" width={20} height={20} aria-hidden fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3" />
+    </svg>
+  </button>
+)
+
 // Coloured team names of a training; only worth showing once there is more than one team.
 export const TeamChips = ({ ids, teams }: { ids?: string[]; teams?: TeamInfo[] }) =>
   (teams?.length ?? 0) > 1 ? <span className="team-chips">{teams!.filter((t) => ids?.includes(t.id)).map((t) => <span key={t.id} className="team-chip" style={{ '--team': t.color } as CSSProperties}>{t.name}</span>)}</span> : null
 
-export function Sessions({ db, players, team, change, onEditEntry }: { db: Db; players: Player[]; team: string; change: Change; onEditEntry: (sessionId: string, entry: SessionEntry) => void }) {
+export function Sessions({ db, players, attendance, team, change, onEditEntry }: { db: Db; players: Player[]; attendance: boolean; team: string; change: Change; onEditEntry: (sessionId: string, entry: SessionEntry) => void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
@@ -33,7 +48,7 @@ export function Sessions({ db, players, team, change, onEditEntry }: { db: Db; p
   const upd = (id: string, fn: (s: Session) => Session) =>
     change((db) => ({ ...db, sessions: db.sessions.map((s) => (s.id === id ? fn(s) : s)) }))
 
-  if (session) return <SessionEditor key={session.id} s={session} db={db} players={players} team={team} upd={(fn) => upd(session.id, fn)} onBack={() => setOpenId(null)} onEdit={(e) => onEditEntry(session.id, e)} />
+  if (session) return <SessionEditor key={session.id} s={session} db={db} players={players} attendance={attendance} team={team} upd={(fn) => upd(session.id, fn)} onBack={() => setOpenId(null)} onEdit={(e) => onEditEntry(session.id, e)} />
 
   // Templates first, then month folders in date order, undated last; past months start folded unless searching.
   const searching = !!(q.trim() || category || element)
@@ -98,7 +113,7 @@ export function Sessions({ db, players, team, change, onEditEntry }: { db: Db; p
   )
 }
 
-function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { s: Session; db: Db; players: Player[]; team: string; upd: (fn: (s: Session) => Session) => void; onBack: () => void; onEdit: (e: SessionEntry) => void }) {
+function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, onEdit }: { s: Session; db: Db; players: Player[]; attendance: boolean; team: string; upd: (fn: (s: Session) => Session) => void; onBack: () => void; onEdit: (e: SessionEntry) => void }) {
   const [invalid, setInvalid] = useState<string[]>([]) // entries whose typed duration was rejected
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [run, setRun] = useState(false) // rink mode open
@@ -121,17 +136,7 @@ function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { 
           <button className="ghost" onClick={onBack}>← Alle Trainings</button>
           <span className="spacer" />
           <HelpButton topic="sessions" />
-          <button className="icon-btn" aria-label="Drucken / PDF" title="Drucken / PDF" onClick={() => {
-            // The browser proposes the page title as the PDF file name.
-            const app = document.title
-            document.title = s.title || app
-            addEventListener('afterprint', () => { document.title = app }, { once: true })
-            print()
-          }}>
-            <svg viewBox="0 0 24 24" width={20} height={20} aria-hidden fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3" />
-            </svg>
-          </button>
+          <PrintButton title={s.title} date={s.date} />
           <button className="primary icon-btn" aria-label="Training starten" title="Training starten" disabled={!s.entries.length} onClick={() => setRun(true)}>
             <svg viewBox="0 0 24 24" width={20} height={20} aria-hidden fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>
           </button>
@@ -149,6 +154,10 @@ function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { 
             <label className="field">Start <input type="time" value={s.start ?? ''} onChange={(e) => {
               const start = e.target.value || undefined
               upd((s) => ({ ...s, start }))
+            }} /></label>
+            <label className="field">Eishalle <input defaultValue={s.venue ?? ''} onBlur={(e) => {
+              const venue = e.target.value.trim() || undefined
+              if (venue !== s.venue) upd((s) => ({ ...s, venue }))
             }} /></label>
             <span className="pill">Total: {total} Min.{s.start && ` · ${span(0, total)}`}</span>
             <span className="spacer" />
@@ -192,7 +201,7 @@ function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { 
             </optgroup>
           </select>
         </div>
-        <details className="card attendance">
+        {attendance && <details className="card attendance">
           <summary>Anwesenheit (AWK){s.attendance ? `: ${s.attendance.length} von ${team.length}` : ' · nicht erfasst'}</summary>
           {!s.attendance ? (
             <button onClick={() => upd((s) => ({ ...s, attendance: team.map((p) => p.id) }))}>Anwesenheit erfassen (alle anwesend)</button>
@@ -213,7 +222,7 @@ function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { 
               ))}
             </div>
           )}
-        </details>
+        </details>}
         <label className="session-notes">Notizen zum Training (z. B. Schwerpunkte, Key-Points Coach)
           <textarea rows={3} defaultValue={s.notes ?? ''} onBlur={(e) => {
             const notes = e.target.value.trim() || undefined
@@ -302,7 +311,7 @@ function SessionEditor({ s, db, players, team: active, upd, onBack, onEdit }: { 
         <header className="sheet-head">
           {teams.length > 1 && <p className="sheet-teams">{teams.filter((t) => s.teams?.includes(t.id)).map((t) => t.name).join(' · ')}</p>}
           <h1>{s.title}</h1>
-          <p>{[s.date && new Date(`${s.date}T00:00`).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), s.start && span(0, total), `Total ${total} Min.`].filter(Boolean).join(' · ')}
+          <p>{[s.date && longDate(s.date), s.start && span(0, total), s.venue, `Total ${total} Min.`].filter(Boolean).join(' · ')}
             {plan.length > 1 && <small> (inkl. {plan.length - 1} × {CHANGE_MINUTES} Min. Wechsel zwischen den Blöcken)</small>}</p>
           {needLine && <p>Benötigt: {needLine}</p>}
           {s.notes && <p className="pre">{s.notes}</p>}

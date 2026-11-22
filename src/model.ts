@@ -116,6 +116,7 @@ export const removePlayer = (db: Db, id: string): Db => ({
   sessions: db.sessions.map((s) => (s.attendance ? { ...s, attendance: s.attendance.filter((x) => x !== id) } : s)),
   games: (db.games ?? []).map((g) => ({ ...g, lineup: Object.fromEntries(Object.entries(g.lineup).filter(([, v]) => v !== id)) })),
 })
+export const longDate = (date: string) => new Date(`${date}T00:00`).toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 export const gameTitle = (g: Game) => `${g.away ? 'Auswärts bei' : 'Heim gegen'} ${g.opponent || '?'}`
 
 // Players by group (in first-seen order), e.g. [['Blau', [...]], ['Weiss', [...]]].
@@ -530,7 +531,7 @@ export function validateDb(x: unknown): Db {
     need(c.drillIds.every((id) => drillIds.has(id)), `Sammlung ${i + 1}: verweist auf fehlende Übung`)
   })
   x.sessions.forEach((s, i) => {
-    need(isObj(s) && isStr(s.id) && isStr(s.title) && opt(s.date, isStr) && opt(s.final, (f) => typeof f === 'boolean') && opt(s.notes, isStr) && opt(s.template, (t) => typeof t === 'boolean') && opt(s.start, (t) => isStr(t) && /^\d{2}:\d{2}$/.test(t)) && Array.isArray(s.entries), `Training ${i + 1}: Felder fehlen`)
+    need(isObj(s) && isStr(s.id) && isStr(s.title) && opt(s.date, isStr) && opt(s.final, (f) => typeof f === 'boolean') && opt(s.notes, isStr) && opt(s.venue, isStr) && opt(s.template, (t) => typeof t === 'boolean') && opt(s.start, (t) => isStr(t) && /^\d{2}:\d{2}$/.test(t)) && Array.isArray(s.entries), `Training ${i + 1}: Felder fehlen`)
     s.entries.forEach((e, j) => {
       const w = `Training ${i + 1}, Eintrag ${j + 1}`
       need(isObj(e) && isStr(e.id) && isNum(e.minutes) && e.minutes >= 0 && isStr(e.notes) && opt(e.parallel, (b) => typeof b === 'boolean') && opt(e.zone, isStr), `${w}: Felder fehlen`)
@@ -551,7 +552,7 @@ export function validateDb(x: unknown): Db {
   need(opt(x.games, Array.isArray), 'Backup unvollständig')
   const games = (x.games ?? []) as unknown[]
   games.forEach((g, i) =>
-    need(isObj(g) && isStr(g.id) && isStr(g.opponent) && opt(g.away, (b) => typeof b === 'boolean') && opt(g.date, isStr) && opt(g.start, (t) => isStr(t) && /^\d{2}:\d{2}$/.test(t)) && opt(g.notes, isStr)
+    need(isObj(g) && isStr(g.id) && isStr(g.opponent) && opt(g.away, (b) => typeof b === 'boolean') && opt(g.venue, isStr) && opt(g.date, isStr) && opt(g.start, (t) => isStr(t) && /^\d{2}:\d{2}$/.test(t)) && opt(g.notes, isStr)
       && isObj(g.lineup) && Object.entries(g.lineup).every(([k, v]) => SLOT_IDS.has(k) && playerIds.has(v)), `Spiel ${i + 1}: Felder fehlen oder ungültige Aufstellung`))
   const known = new Set([...ELEMENT_IDS, ...goals.map((g) => g.id)])
   const codes = (v: unknown) => strs(v) && v.every((c) => known.has(c))
@@ -602,20 +603,21 @@ function fold(line: string) {
 const GAME_MINUTES = 120
 export function toIcs(sessions: Session[], games: Game[], now = new Date()) {
   const stamp = `${now.toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`
-  const event = (id: string, date: string, start: string | undefined, minutes: number, summary: string, description: string, status: string) => [
+  const event = (id: string, date: string, start: string | undefined, minutes: number, summary: string, description: string, status: string, location?: string) => [
     'BEGIN:VEVENT',
     `UID:${id}@hockey-planner`, // stable, so importing again updates the event instead of duplicating it
     `DTSTAMP:${stamp}`,
     ...(start ? [`DTSTART:${date.replaceAll('-', '')}T${start.replace(':', '')}00`, `DURATION:PT${minutes}M`] : [`DTSTART;VALUE=DATE:${date.replaceAll('-', '')}`]),
     `SUMMARY:${icsText(summary)}`,
     ...(description ? [`DESCRIPTION:${icsText(description)}`] : []),
+    ...(location ? [`LOCATION:${icsText(location)}`] : []),
     `STATUS:${status}`,
     'END:VEVENT',
   ]
   const events = [
     ...sessions.filter((s) => s.date && !s.template).flatMap((s) => event(s.id, s.date!, s.start, totalMinutes(s), s.title,
-      [...s.entries.map((e) => `${e.drill.title || 'Ohne Titel'} (${e.minutes} Min.)`), s.notes].filter(Boolean).join('\n'), s.final ? 'CONFIRMED' : 'TENTATIVE')),
-    ...games.filter((g) => g.date).flatMap((g) => event(g.id, g.date!, g.start, GAME_MINUTES, `Spiel: ${gameTitle(g)}`, g.notes ?? '', 'CONFIRMED')),
+      [...s.entries.map((e) => `${e.drill.title || 'Ohne Titel'} (${e.minutes} Min.)`), s.notes].filter(Boolean).join('\n'), s.final ? 'CONFIRMED' : 'TENTATIVE', s.venue)),
+    ...games.filter((g) => g.date).flatMap((g) => event(g.id, g.date!, g.start, GAME_MINUTES, `Spiel: ${gameTitle(g)}`, g.notes ?? '', 'CONFIRMED', g.venue)),
   ]
   return [...['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//hockey-planner//DE', ...events, 'END:VCALENDAR'].map(fold), ''].join('\r\n')
 }
