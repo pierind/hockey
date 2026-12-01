@@ -76,7 +76,7 @@ const HELP = {
         <li>Übungen werden als <b>Kopie</b> eingeplant: spätere Änderungen in der Bibliothek ändern ein Training nicht. Dieselbe Übung darf mehrmals vorkommen.</li>
         <li>Reihenfolge: am Griff ⠿ ziehen oder «Nach oben / Nach unten». Eine ungültige Dauer wird nicht übernommen.</li>
         <li><b>Drucken / PDF</b> (Dokument-Symbol oben rechts) erstellt ein Trainingsblatt für die Assistenztrainer/innen: pro Übung eine Karte mit Diagramm, Beschreibung, Coaching-Punkten und Notizen, nie über zwei Seiten verteilt; das Total nennt die Wechselzeit zwischen den Blöcken; als Dateiname wird der Titel des Trainings vorgeschlagen (im Druckdialog «Als PDF sichern»).</li>
-        <li><b>Kalender (.ics)</b> lädt alle Trainings und Spiele mit Datum als Kalenderdatei herunter (Apple, Google, Outlook). Mit Startzeit als Termin mit Dauer, sonst ganztägig; Entwürfe erscheinen als «vorläufig». Erneut importieren aktualisiert die Termine statt sie zu verdoppeln (je nach Kalender-App).</li>
+        <li><b>Kalender (.ics)</b> lädt alle Trainings und Spiele mit Datum als Kalenderdatei herunter (Apple, Google, Outlook). Mit Startzeit als Termin mit Dauer, sonst ganztägig; Entwürfe erscheinen als «vorläufig». Die Eishalle wird als Ort eingetragen. Erneut importieren aktualisiert die Termine statt sie zu verdoppeln (je nach Kalender-App).</li>
       </ul>
     ),
   },
@@ -106,7 +106,7 @@ const HELP = {
     title: 'Spiele',
     body: (
       <ul>
-        <li>«Neues Spiel» erfassen: Gegner, Heim oder Auswärts, Datum und Startzeit.</li>
+        <li>«Neues Spiel» erfassen: Gegner, Heim oder Auswärts, Eishalle, Datum und Startzeit.</li>
         <li><b>Aufstellung</b>: 4 Sturmlinien (LW, C, RW), 3 Verteidigungspaare (LD, RD) und 2 Torhüter/innen. In jeder Auswahl stehen die passenden Positionen zuoberst; wer schon eingeteilt ist, ist markiert und wechselt beim Auswählen den Platz. Darunter steht, wer noch nicht eingeteilt ist.</li>
         <li><b>Übernehmen von…</b> kopiert die Aufstellung eines anderen Spiels, z. B. die Standard-Aufstellung, und lässt sich danach anpassen.</li>
         <li><b>Drucken / PDF</b> erstellt ein Spielblatt mit der Aufstellung und den Notizen.</li>

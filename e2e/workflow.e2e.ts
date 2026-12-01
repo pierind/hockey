@@ -97,8 +97,11 @@ test('coach workflow', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { printed: string }).printed)).toBe('Neues Training')
 
   // Print view shows the sheet with the block and the legend
+  await page.getByLabel('Eishalle').fill('Eishalle Obersee')
+  await page.getByLabel('Eishalle').blur()
   await page.emulateMedia({ media: 'print' })
   await expect(page.getByRole('heading', { name: 'Neues Training', level: 1 })).toBeVisible()
+  await expect(page.locator('.sheet-head')).toContainText('Eishalle Obersee')
   const sheet = page.locator('.print-only')
   await expect(sheet.getByRole('heading', { name: '1. Posten-Block · 2 Posten 24 Min.' })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'Coaching-Punkte' }).first()).toBeVisible()

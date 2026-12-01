@@ -259,7 +259,8 @@ label.field input { color: var(--ink); }
 /* Teams: the switch in the app bar and coloured name chips (--team set inline per team) */
 .team-switch { display: inline-flex; align-items: center; gap: 6px; }
 .team-switch::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--team); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.6); }
-.team-switch select { background: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 0.35); border-radius: 8px; padding: 6px 8px; font-weight: 600; max-width: 180px; }
+.team-switch select { background-color: transparent; color: #fff; border: 1px solid rgb(255 255 255 / 0.35); border-radius: 10px; height: 36px; padding: 0 30px 0 10px; font-weight: 600; max-width: 180px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/></svg>"); }
 .team-switch option { color: var(--ink); }
 .team-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600; color: var(--navy); white-space: nowrap; }
 .team-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--team); }
@@ -398,5 +399,8 @@ section > .roster { margin: 10px 0; }
   .sheet-body h4:first-child { margin-top: 0; }
   .sheet-body p { margin: 0 0 4px; }
   .sheet-body ul { margin: 0; padding-left: 16px; }
+  .lineup th, .lineup td { border-color: var(--line); }
+  .lineup th { background: var(--navy); color: #fff; white-space: nowrap; width: 1%; }
+  .lineup small { color: var(--accent); font-size: 6.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
   .sheet-need { color: var(--muted); font-size: 7.5pt; }
 }
