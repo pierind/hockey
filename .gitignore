@@ -222,6 +222,7 @@ __marimo__/
 # Node
 node_modules/
 dist/
+.firebase/
 test-results/
 playwright-report/
 

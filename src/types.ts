@@ -88,6 +88,7 @@ export type PlanWeek = {
 }
 export type SeasonPlan = { id: string; team?: string; name: string; weeks: PlanWeek[] }
 // Trainings, games, players and season plans belong to teams; drills and collections are shared.
-export type TeamInfo = { id: string; name: string; color: string }
+// owner, members: account names, hosted planner only.
+export type TeamInfo = { id: string; name: string; color: string; owner?: string; members?: string[] }
 // players/plans/games are optional so backups from before they existed stay valid.
 export type Db = { version: 1; drills: Drill[]; collections: Collection[]; sessions: Session[]; players?: Player[]; plans?: SeasonPlan[]; games?: Game[]; teams?: TeamInfo[] }

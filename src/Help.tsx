@@ -1,12 +1,22 @@
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
+import { HOSTED } from './db'
 import { Legend } from './Diagram'
 
 // All explanations live here; pages only show a small «?» that opens their section.
 const HELP = {
   data: {
     title: 'Daten & Backup',
-    body: (
+    body: HOSTED ? (
+      <ul>
+        <li>Alles wird im Konto gespeichert und ist auf jedem Gerät nach dem Anmelden da. Ohne Internet weiterarbeiten ist möglich; die Änderungen werden übertragen, sobald wieder eine Verbindung besteht. Danach erst abmelden.</li>
+        <li><b>Bibliothek</b>: gehört nur dir. Unter «Einstellungen» lassen sich <b>zentrale Bibliotheken</b> ein- und ausschalten. Wird eine ihrer Übungen bearbeitet, entsteht eine eigene Kopie.</li>
+        <li><b>Team teilen</b>: unter «Einstellungen» andere Coaches mit ihrem Kontonamen einladen. Alle sehen und bearbeiten dann die Trainings dieses Teams, samt den Übungen darin. Bearbeiten zwei gleichzeitig dasselbe Training, gilt die letzte Änderung.</li>
+        <li><b>Passwort vergessen</b>: bei der Person melden, die das Konto eingerichtet hat. Die Daten bleiben erhalten.</li>
+        <li><b>Backup exportieren</b> (Pfeil nach unten, oben rechts) sichert eigene Übungen, Sammlungen und Trainings. <b>Backup importieren</b> (Pfeil nach oben) fügt sie hinzu; gleiche Einträge werden übersprungen, abweichende als Kopie «(Import)» ergänzt. Spieler/innen, Spiele und Anwesenheit werden nicht übernommen.</li>
+        <li><b>Als App installieren</b>: iPad/iPhone in Safari «Teilen» → «Zum Home-Bildschirm»; Chrome/Edge über das Installieren-Symbol in der Adresszeile.</li>
+      </ul>
+    ) : (
       <ul>
         <li>Alle Daten liegen nur in diesem Browser auf diesem Gerät. Browserdaten löschen, privates Surfen oder ein anderer Browser bedeuten: Daten weg bzw. nicht sichtbar.</li>
         <li>Darum regelmässig <b>Backup exportieren</b> (Pfeil nach unten, oben rechts). Die Datei enthält alle Übungen mit Zeichnungen, Sammlungen und Trainings.</li>
@@ -158,7 +168,7 @@ export function Help() {
   return (
     <section>
       <h2>Hilfe</h2>
-      {(Object.keys(HELP) as HelpTopic[]).map((t) => <HelpSection key={t} topic={t} />)}
+      {(Object.keys(HELP) as HelpTopic[]).filter((t) => !HOSTED || !['season', 'games', 'team'].includes(t)).map((t) => <HelpSection key={t} topic={t} />)}
     </section>
   )
 }

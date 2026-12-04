@@ -1,0 +1,35 @@
+rules_version = '2';
+// Access rules of the hosted planner. Sign-up must be switched off in the Firebase console: whoever can create accounts can read the libraries.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // Account name = e-mail without @example.com, see src/cloud.ts.
+    function signedIn() { return request.auth != null && request.auth.token.email.matches('[^@]+@example[.]com'); }
+    function me() { return request.auth.token.email.split('@')[0]; }
+    function validTeam(t) {
+      return t.keys().hasOnly(['name', 'color', 'owner', 'members']) && t.name is string && t.color is string
+        && t.members is list && t.members.size() <= 30 && t.owner in t.members;
+    }
+
+    match /users/{name}/records/{id} {
+      allow read, write: if signedIn() && me() == name;
+    }
+    match /teams/{team} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn() && validTeam(request.resource.data) && request.resource.data.owner == me();
+      // The owner changes everything except the ownership; an invited coach can only leave.
+      allow update: if signedIn() && validTeam(request.resource.data) && request.resource.data.owner == resource.data.owner
+        && (resource.data.owner == me()
+          || (me() in resource.data.members
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && request.resource.data.members == resource.data.members.removeAll([me()])));
+      allow delete: if signedIn() && resource.data.owner == me();
+      match /trainings/{id} {
+        allow read, write: if signedIn() && me() in get(/databases/$(db)/documents/teams/$(team)).data.members;
+      }
+    }
+    match /libraries/{id=**} {
+      allow read: if signedIn();
+      allow write: if signedIn() && me() == 'admin';
+    }
+  }
+}

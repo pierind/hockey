@@ -292,6 +292,26 @@ export function mergeDb(current: Db, incoming: Db) {
   return { db: { ...current, drills, collections, sessions, players, plans, games, teams }, added, skipped }
 }
 
+// An imported backup for the hosted planner: no data about players, its teams are matched by name or created new (their ids may
+// belong to another account), and drills not edited since they were imported count as the ones already here.
+export function forHosted(current: Db, incoming: Db): Db {
+  const here = current.teams ?? []
+  const teams = new Map((incoming.teams ?? []).map((t) => [t.id, here.find((x) => x.id === t.id) ?? here.find((x) => x.name === t.name) ?? { id: uid(), name: t.name, color: t.color }]))
+  const drills = new Map(current.drills.map((d) => [d.id, d]))
+  return {
+    version: 1,
+    drills: incoming.drills.map((d) => (drills.get(d.id)?.updatedAt === d.updatedAt ? drills.get(d.id)! : d)),
+    collections: incoming.collections,
+    sessions: incoming.sessions.map((s) => ({ ...s, attendance: undefined, teams: s.teams && [...new Set(s.teams.map((t) => teams.get(t)!.id))] })),
+    teams: [...new Set(teams.values())],
+  }
+}
+// Collections without drills that are not in the library right now (e.g. a central library switched off).
+export function knownDrills(db: Db): Db {
+  const ids = new Set(db.drills.map((d) => d.id))
+  return { ...db, collections: db.collections.map((c) => ({ ...c, drillIds: c.drillIds.filter((id) => ids.has(id)) })) }
+}
+
 // New training from a template or an earlier training: fresh ids, no date, starts as a plan.
 export const fromTemplate = (s: Session): Session => ({ ...duplicateSession(s), title: s.title, date: undefined, template: undefined, teams: undefined })
 

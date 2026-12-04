@@ -1,3 +1,6 @@
+// Hosted planner (accounts, no team admin) or the local tool with everything; decided at build time (vite --mode hosted).
+export const HOSTED = import.meta.env.MODE === 'hosted'
+
 // Minimal IndexedDB key-value store. Promises resolve only after the transaction completes.
 let opened: Promise<IDBDatabase> | undefined
 

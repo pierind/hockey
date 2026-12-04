@@ -3,12 +3,14 @@ import type { CSSProperties } from 'react'
 import { Board } from './Board'
 import { Collections } from './Collections'
 import { Dashboard } from './Dashboard'
-import { download, load, store } from './db'
+import { CloudSettings } from './Account'
+import type { Cloud } from './cloud'
+import { download, HOSTED, load, store } from './db'
 import { Editor } from './Editor'
 import { Games } from './Games'
 import { Help, HelpButton } from './Help'
 import { Library } from './Library'
-import { claimNew, emptyDb, mergeDb, migrateDb, migrateDrill, migrateDrills, saveVariant, teamView, upsertDrill, validateDb } from './model'
+import { claimNew, emptyDb, forHosted, knownDrills, mergeDb, migrateDb, migrateDrill, migrateDrills, saveVariant, teamView, upsertDrill, validateDb } from './model'
 import { uid } from './scene'
 import type { Change } from './model'
 import { Season } from './Season'
@@ -20,7 +22,8 @@ import type { Db, Drill } from './types'
 const TABS = [['library', 'Bibliothek'], ['collections', 'Sammlungen'], ['sessions', 'Trainings'], ['games', 'Spiele'], ['season', 'Saisonplan'], ['team', 'Team'], ['board', 'Taktiktafel'], ['dashboard', 'Auswertung'], ['help', 'Hilfe'], ['settings', 'Einstellungen']] as const
 type Tab = (typeof TABS)[number][0]
 
-export function App() {
+// connect: hosted planner, where the account's data comes from the cloud instead of this browser.
+export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: (text: string) => void) => Cloud }) {
   const [db, setDb] = useState<Db | null>(null)
   const [tab, setTab] = useState<Tab>('library')
   // variant: editing a training entry; saving creates a new library drill and points that entry at it
@@ -29,6 +32,8 @@ export function App() {
   const current = useRef(emptyDb()) // latest state, including writes still in flight
   const persisted = useRef(emptyDb()) // last state the browser confirmed as stored
   const queue = useRef<Promise<unknown>>(Promise.resolve())
+  const cloud = useRef<Cloud | null>(null)
+  const saves = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState<Db | null>(null) // validated backup waiting for «Hinzufügen» or «Ersetzen»
   const importDialog = useRef<HTMLDialogElement>(null)
@@ -49,19 +54,40 @@ export function App() {
 
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => {})
-    Promise.all([load<Db>('db'), load<Drill>('draft')]).then(([stored, draft]) => {
-      current.current = persisted.current = stored ? migrateDb(stored) : emptyDb()
-      setDb(current.current)
+    if (connect) {
+      cloud.current = connect((d) => {
+        current.current = d
+        setDb(d)
+      }, setStatus)
+    }
+    Promise.all([connect ? undefined : load<Db>('db'), load<Drill>('draft')]).then(([stored, draft]) => {
+      if (!connect) {
+        current.current = persisted.current = stored ? migrateDb(stored) : emptyDb()
+        setDb(current.current)
+      }
       if (draft) {
         setEditing({ drill: migrateDrill(draft) })
         setStatus('Ungespeicherter Entwurf wiederhergestellt.')
       }
     }, (e: Error) => setStatus(`Lokaler Speicher nicht verfügbar: ${e.message}`))
+    return () => cloud.current?.close()
   }, [])
 
   // The whole database is one record, so every write (and every import) is atomic.
   // shortcut: whole-db writes; split into per-record stores if saving gets slow with many drills.
   const change: Change = (fn) => {
+    if (cloud.current) {
+      const n = ++saves.current
+      try {
+        const sent = cloud.current.save(current.current, fn(current.current))
+        setStatus(navigator.onLine ? 'Speichert…' : 'Offline gespeichert, wird später übertragen.')
+        sent.then(() => n === saves.current && setStatus('Gespeichert.'), (e: Error) => setStatus(`Speichern fehlgeschlagen, Änderung verworfen: ${e.message}`))
+        return Promise.resolve() // kept on this device; offline the server answers only later
+      } catch (e) {
+        setStatus(`Nicht gespeichert: ${(e as Error).message}`)
+        return Promise.reject(e)
+      }
+    }
     const next = fn(current.current)
     current.current = next
     setDb(next)
@@ -82,7 +108,11 @@ export function App() {
   }
 
   function exportBackup() {
-    download(`eishockey-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', JSON.stringify(current.current, null, 2))
+    const all = current.current
+    // Hosted: untouched central drills stay out, except those the collections need.
+    const used = new Set(all.collections.flatMap((c) => c.drillIds))
+    const data = cloud.current ? knownDrills({ ...all, drills: all.drills.filter((d) => used.has(d.id) || !cloud.current!.isCentral(d.id)) }) : all
+    download(`eishockey-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', JSON.stringify(data, null, 2))
   }
 
   // Several files (e.g. all drill sources) are joined into one import; validating the joined data rejects ids that appear twice.
@@ -112,7 +142,12 @@ export function App() {
       change(() => migrateDb(next)).catch(() => {})
       return
     }
-    const r = mergeDb(current.current, next)
+    const r = mergeDb(current.current, cloud.current ? forHosted(current.current, next) : next)
+    // One document per drill: thousands would use up the free daily quota for everyone.
+    if (cloud.current && r.added.drills > 500) {
+      setStatus(`Import abgelehnt, nichts geändert: ${r.added.drills} neue Übungen (höchstens 500). Zuerst unter «Einstellungen» die passenden zentralen Bibliotheken einschalten.`)
+      return
+    }
     const teams = current.current.teams ?? []
     // Imported records without a team (older backups) go to the active team.
     change((d) => claimNew(d, r.db, (teams.find((t) => t.id === teamId) ?? teams[0]).id)).then(
@@ -125,7 +160,8 @@ export function App() {
 
   const teams = db.teams ?? []
   const team = teams.find((t) => t.id === teamId) ?? teams[0]
-  const view = teamView(db, team.id)
+  const shown = HOSTED ? knownDrills(db) : db
+  const view = teamView(shown, team.id)
   // Pages see the active team; what they create is assigned to it.
   const teamChange: Change = (fn) => change((d) => claimNew(d, fn(d), team.id))
   const variant = editing?.variant
@@ -181,7 +217,7 @@ export function App() {
               <p>Der Import enthält {pending.drills.length} Übungen, {pending.collections.length} Sammlungen, {pending.sessions.length} Trainings und {(pending.games ?? []).length} Spiele.</p>
               <div className="row">
                 <button className="primary" onClick={() => applyImport('merge')}>Hinzufügen</button>
-                <button onClick={() => applyImport('replace')}>Alles ersetzen</button>
+                {!HOSTED && <button onClick={() => applyImport('replace')}>Alles ersetzen</button>}
                 <button onClick={() => importDialog.current?.close()}>Abbrechen</button>
                 <HelpButton topic="data" />
               </div>
@@ -190,15 +226,17 @@ export function App() {
         </dialog>
       <div className="screen-only">
         {tab === 'library' && <Library db={db} change={change} onEdit={(drill) => setEditing({ drill })} />}
-        {tab === 'collections' && <Collections db={db} change={change} onEdit={(drill) => setEditing({ drill })} />}
+        {tab === 'collections' && <Collections db={shown} change={change} onEdit={(drill) => setEditing({ drill })} />}
         {tab === 'dashboard' && <Dashboard db={view} />}
-        {tab === 'season' && <Season db={view} change={teamChange} />}
-        {tab === 'team' && <Team db={view} all={db} team={team} change={teamChange} onTeam={pickTeam} />}
+        {!HOSTED && tab === 'season' && <Season db={view} change={teamChange} />}
+        {!HOSTED && tab === 'team' && <Team db={view} all={db} team={team} change={teamChange} onTeam={pickTeam} />}
         {tab === 'board' && <Board />}
         {tab === 'help' && <Help />}
-        {tab === 'settings' && <Settings off={off} onChange={pickOff} all={db} active={team} change={change} onTeam={pickTeam} />}
+        {tab === 'settings' && <Settings off={off} onChange={pickOff} all={db} active={team} change={change} onTeam={pickTeam} account={cloud.current?.account}>
+          {HOSTED && cloud.current && <CloudSettings cloud={cloud.current} team={team} change={change} />}
+        </Settings>}
       </div>
-      {tab === 'games' && <Games db={view} change={teamChange} />}
+      {!HOSTED && tab === 'games' && <Games db={view} change={teamChange} />}
       {tab === 'sessions' && <Sessions db={view} players={db.players ?? []} attendance={!off.includes('team')} team={team.id} change={teamChange} onEditEntry={(sessionId, e) => setEditing({ drill: { ...structuredClone(e.drill), id: uid() }, variant: { sessionId, entryId: e.id, title: e.drill.title } })} />}
       </main>
       </div>

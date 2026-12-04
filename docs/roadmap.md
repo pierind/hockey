@@ -1,6 +1,6 @@
 # HockeyCoach roadmap
 
-Two directions, decided 2026-11-01: build **A** now; keep **B** possible without starting it. Direction C (a shared drill platform) is parked: the imported drills are for private use only, and only mobilesport.ch is openly licensed (CC BY-NC-SA).
+Two directions, decided 2026-11-01: build **A** now; keep **B** possible without starting it. Direction C (a public drill platform) is parked: only mobilesport.ch is openly licensed (CC BY-NC-SA). Since 2026-12-04, **Plan S** is next: the training planner hosted for a few coaches.
 
 ## Plan A: personal coach tool (local-first, no server)
 
@@ -20,64 +20,65 @@ Status 2026-11-01: A1, A2, A3, A4, A6 and A7 are done; A5 waits for the NDS impo
 
 Open questions for A: none that block A1–A4 and A6–A7.
 
-## Plan S: shared training planning with one other coach (proposed 2026-11-22, not decided)
+## Plan S: hosted training planner for a few coaches (decided 2026-12-04)
 
-A reduced backend, smaller than B: two coaches share drills, collections and trainings. Neither uses the team functions («Einstellungen» → «Nur Trainingsplanung»), so no player data leaves the browser. Can later grow into B.
+The training planner goes online on Firebase, with accounts, for the owner and some coach friends. Free, not commercial. The team admin part stays in this repo and runs only locally.
 
-### Without any backend (works today)
+Status 2026-12-04: S1–S4 are built and tested against a stand-in for Firebase. **Open: the access rules (`firestore.rules`) have not run on a real or emulated Firestore yet; test them before inviting anyone.** Then S5. Setup steps: README.
 
-Both use the same URL (GitHub Pages); each browser has its own data. Sharing is «Backup exportieren» → send the file → «Backup importieren» → «Hinzufügen» (existing records are skipped, changed ones added as «(Import)» copies). Limits: not live, and a backup always contains everything (also players and games, if any were entered). Small additions that would help: export a single training or collection; «Nur Trainingsplanung» as the default for new users.
+### Decided
 
-### Split: what syncs, what stays local
-
-| Synced (shared space) | Only in the browser |
+| Topic | Decision |
 |---|---|
-| Drills (with drawings) | Players, dossiers, attendance |
-| Collections | Games and line-ups |
-| Trainings: title, date, start, Eishalle, entries, notes | Teams, season plans |
-| | Settings, editor draft |
+| Hosted | Training planner only. Players, attendance, games and line-ups are not in the hosted build, and their data is never uploaded. |
+| Accounts | Account name + password; the same data on every device. |
+| Library | Always personal. Drills reach another coach only inside a shared training. |
+| Central libraries | Uploaded once by the owner; each coach chooses whether to add them. |
+| Trainings | Belong to a team, including the drills in them. A team belongs to the coach who created it. |
+| Shared teams | The team's owner invites coaches by account name. Members see, create and edit all trainings of that team. Only the owner invites, removes members or deletes the team. |
 
-Attendance is stripped from a training before upload, so the server never holds data about players.
+### Defaults, accepted 2026-12-04
 
-### Backend: Firebase (Firestore) instead of Supabase
+1. **Central libraries: add whole libraries or single drills?** Default: whole libraries, switched on or off in «Einstellungen». Editing one of their drills creates a personal copy.
+2. **Does the local version (team admin) need the trainings planned online?** Default: no live connection; they move by backup file. A connection would mean login and sync in the local version too.
+3. **Is the Saisonplan part of the hosted planner?** Default: no, same as «Nur Trainingsplanung» today. Sammlungen, Taktiktafel and Auswertung are included.
 
-- Firestore has an offline cache and sync built in (the app writes locally, Firebase pushes and pulls; last write wins per document). With Supabase the sync logic would have to be written by hand, which is most of the work.
-- Region europe-west6 (Zurich); cannot be changed after the database is created.
-- Cost: the free Spark plan needs no credit card and cannot bill; when a quota runs out, that service stops until the next day. Limits (firebase.google.com/pricing and /docs/auth/limits, read 2026-11-22) against the expected use of two coaches:
+### How it works
 
-| Spark limit | Expected use |
-|---|---|
-| Firestore 1 GiB stored | a few hundred drills: a few MB to tens of MB |
-| 50,000 reads/day | each device loads everything once, then only changes: hundreds/day |
-| 20,000 writes/day | one write per changed drill/training |
-| 10 GiB/month transfer | far below |
-| No pause after inactivity | none mentioned (unlike Supabase free projects, paused after a week) |
+- **Accounts.** The owner creates them in the Firebase console, and public sign-up is switched off. Firebase only knows e-mail addresses, so the app turns the name `anna` into a made-up address. There is therefore no «Passwort vergessen» mail: the owner deletes the account and creates it again with the same name. Data is stored under the account name, so nothing is lost. Coaches can change their password in the app.
+- **Storage.** Firestore, region europe-west6 (Zurich; cannot be changed later). Its offline cache keeps the planner usable at the rink and syncs later.
 
-- Not on Spark: Cloud Storage (files), Cloud Functions, more than one database. So drawings and drill images stay inside the Firestore documents, max 1 MiB per document; check the existing data for drills with large embedded (data:) images first.
-- Login: email link («magic link») is limited to **5 emails/day** on Spark, too few. Use **Google sign-in** (no daily limit stated) or **email + password** (password reset 150 emails/day).
-- Access: Firestore security rules let only the members of the shared space read and write it.
-- Hosting stays on GitHub Pages; only the data goes to Firebase. The Firebase web config is public by design (security is in the rules), so it can live in the repo. Firebase Hosting (free, 360 MB/day) would be an option if the repo should become private without paying for GitHub Pages on a private repo.
+| Path | Content | Access |
+|---|---|---|
+| `users/{name}/…` | own drills, collections, switched-on libraries | that coach |
+| `teams/{id}` | name, colour, owner, members | members read, owner writes |
+| `teams/{id}/trainings/{id}` | one training (or template) with copies of its drills | members |
+| `libraries/{id}/…` | a central library, packed into a few documents | signed-in coaches read, owner writes |
 
-### Work needed in the code
+- **Records are stored as JSON text**, because Firestore does not accept the nested lists in drawings.
+- **Central libraries are packed, not stored drill by drill.** They hold 3,730 drills. One document per drill would cost 3,730 reads each time a coach opens the app after a break, so about 13 starts would use up the free 50,000 reads per day. Packed, they are about 55 documents (47 MB), kept on the device until a new version is uploaded.
 
-1. **Per-record saving.** Today the whole database is one IndexedDB record. Synced like that, every save would rewrite every drill and hit the 20,000 writes/day after a few dozen saves. Drills, collections and trainings become separate documents.
-2. **`updatedAt` and deletions.** Drills already have `updatedAt`; trainings and collections need one, and deletions must be recorded (tombstones) so they reach the other device.
-3. **Trainings belong to the shared space, not to a team.** Today the Trainings page shows only the active team's trainings, and each coach's default team has its own id, so the other coach's trainings would be invisible.
-4. Login screen, Firebase setup, security rules, a sync status indicator; local data stays the working copy (offline at the rink).
-5. First upload: the existing local drills, collections and trainings go into the shared space once («Hinzufügen» logic, duplicates skipped).
+### Steps
 
-What the user has to do: create the Firebase project (Google account, Spark plan, Firestore in europe-west6) and hand over the web config.
+| # | Step | Done when |
+|---|---|---|
+| S1 | Hosted build without the team admin pages; Firebase Hosting setup | The planner opens at the Firebase address; `npm run dev` still has everything. |
+| S2 | Login and cloud storage. `App.change` writes only the changed records; the pages stay as they are | A training planned on the laptop appears on the iPad; editing works offline. |
+| S3 | Central libraries: upload (account `admin`) and switches in «Einstellungen» | A coach switches a library on and finds its drills in the Bibliothek. |
+| S4 | Shared teams: invite, remove, leave | Two accounts edit the same team's trainings; a third account cannot read them (tested against the security rules). |
+| S5 | Move: import existing data by backup file (without players, games and attendance), then switch off GitHub Pages | Own drills and trainings are in the account; the old address is off. |
 
-### Open decisions
+**Before S5: export a backup from the GitHub Pages version.** It contains the team admin part, so it has to go, but its data exists only in the browser under that address.
 
-1. **One shared space** (both see and edit everything; recommended) **or own data plus «send to»** (clearly more work).
-2. **Trainings shared too** (recommended) **or only drills and collections.** Shared trainings mix both coaches' trainings in one list; a filter by author could follow.
-3. **Login: Google sign-in or email + password.**
-4. **Imported drills and their licences.** B1 says imported drills stay private; only mobilesport.ch is openly licensed (CC BY-NC-SA). A shared space with another coach would share them. Options: sync only own and mobilesport.ch drills, and each coach imports the other sources locally (trainings still carry copies of the drills they use); or accept sharing between two coaches privately. Needs a decision before building.
+The owner's part: create the Firebase project (free Spark plan), enable e-mail/password login and Firestore, and hand over the web config.
 
-### Effort (rough)
+### Limits and risks
 
-Clearly smaller than B2 (no player data, no roles, no nDSG work for minors), but still the biggest single step so far: points 1–3 change how data is stored and shown everywhere.
+- **Licences.** Only mobilesport.ch is openly licensed (CC BY-NC-SA). Sharing the Hockey Canada, USA Hockey, IIHF, HockeyShare and Hockeyakademin drills without charge does not by itself make it permitted. They are only readable after login, never in this public repo, and each library can be left out or removed on its own.
+- **Two coaches editing the same training at the same time:** the last save wins.
+- **Joint trainings of several teams** are stored in one team; coaches who are only in the other team do not see them.
+- **Size:** a document holds at most 1 MiB. A training with more than about 12 drills with large embedded pictures can exceed it; the app must then say so instead of losing the change.
+- **Free plan** (read 2026-12-04): Firestore 1 GiB, 50,000 reads and 20,000 writes per day, 10 GiB transfer per month; Hosting 360 MB per day. It cannot cost anything; a used-up quota pauses the service.
 
 ## Plan B: team and club tool (MyIceHockey path)
 

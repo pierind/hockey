@@ -25,6 +25,21 @@ Load the file with «Backup importieren → Hinzufügen». Imported drills arriv
 diagram (loaded from the source site, so online only) and a source link; draw your own diagram to replace it.
 `private/` is gitignored: the fetched content is for private use and must not be committed to this public repo.
 
+## Hosted planner (Firebase)
+
+`npm run deploy` builds the training planner with accounts, without the team admin, and publishes it. `npm run dev` stays the
+local tool with everything; `npm run dev -- --mode hosted` runs the hosted version. One-time setup in the
+[Firebase console](https://console.firebase.google.com) (free Spark plan):
+
+1. Create a project.
+2. Authentication: enable **Email/Password**. Under Settings → User actions, switch **sign-up off** (otherwise anyone can create an account and read the libraries) and leave email enumeration protection on.
+3. Firestore: create the default database, production mode, region **europe-west6** (cannot be changed later).
+4. Project settings: add a web app and copy `apiKey` and `projectId` into `.env.hosted`.
+5. `npx firebase-tools login`, `npx firebase-tools use --add`, then `npm run deploy`.
+6. Authentication → Users: add one user per coach as `name@example.com`, plus `admin@example.com`. Coaches log in with just the name. Forgotten password: delete the user and add it again with the same name; the data stays.
+7. Log in as `admin` and upload the files from `private/` under «Einstellungen» → «Zentrale Bibliotheken».
+8. To move existing data: log in as yourself, switch on the libraries first, then «Backup importieren».
+
 ## Publish
 
 `.github/workflows/pages.yml` builds and deploys to GitHub Pages on every push to `main`

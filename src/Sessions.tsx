@@ -142,7 +142,7 @@ function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, 
           </button>
         </div>
         <header className="session-head">
-          <input className="title-input" aria-label="Titel" defaultValue={s.title} onBlur={(e) => {
+          <input className="title-input" aria-label="Titel" key={s.title} defaultValue={s.title} onBlur={(e) => {
             const t = e.target.value.trim()
             if (t && t !== s.title) upd((s) => ({ ...s, title: t }))
           }} />
@@ -155,7 +155,7 @@ function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, 
               const start = e.target.value || undefined
               upd((s) => ({ ...s, start }))
             }} /></label>
-            <label className="field">Eishalle <input defaultValue={s.venue ?? ''} onBlur={(e) => {
+            <label className="field">Eishalle <input key={s.venue} defaultValue={s.venue ?? ''} onBlur={(e) => {
               const venue = e.target.value.trim() || undefined
               if (venue !== s.venue) upd((s) => ({ ...s, venue }))
             }} /></label>
@@ -224,7 +224,7 @@ function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, 
           )}
         </details>}
         <label className="session-notes">Notizen zum Training (z. B. Schwerpunkte, Key-Points Coach)
-          <textarea rows={3} defaultValue={s.notes ?? ''} onBlur={(e) => {
+          <textarea rows={3} key={s.notes} defaultValue={s.notes ?? ''} onBlur={(e) => {
             const notes = e.target.value.trim() || undefined
             if (notes !== s.notes) upd((s) => ({ ...s, notes }))
           }} />
@@ -277,7 +277,7 @@ function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, 
                     <button className="ghost danger" onClick={() => upd((s) => ({ ...s, entries: s.entries.filter((x) => x.id !== e.id) }))}>Entfernen</button>
                   </div>
                   <DrillSummary drill={e.drill} />
-                  <label>Notizen für dieses Training <textarea rows={2} defaultValue={e.notes} onBlur={(ev) => {
+                  <label>Notizen für dieses Training <textarea rows={2} key={e.notes} defaultValue={e.notes} onBlur={(ev) => {
                     const notes = ev.target.value
                     if (notes !== e.notes) setEntry(e.id, { notes })
                   }} /></label>

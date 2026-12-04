@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { emptyDb, addDays, coveredElements, toIcs, setSlot, removePlayer, gameTitle, dummyTeam, fillDates, migrateDb, newPlan, sessionsInWeek, addEntries, blocks, clock, needs, timeline, totalMinutes, categoryCollections, categoryMinutes, deleteDrill, fromTemplate, mergeDb, saveVariant, selectSessions, filterDrills, filterSessions, isoWeek, periodStats, drillProblems, duplicateDrill, migrateDrill, migrateDrills, moveIndex, rankDrills, runSteps, attendance, drillSections, postenZones, drillText, newDrill, claimNew, teamView, removeTeam, teamOnly, LOCAL_AUTHOR, upsertDrill, validateDb } from './model'
+import { emptyDb, addDays, coveredElements, toIcs, setSlot, removePlayer, gameTitle, dummyTeam, fillDates, migrateDb, newPlan, sessionsInWeek, addEntries, blocks, clock, needs, timeline, totalMinutes, categoryCollections, categoryMinutes, deleteDrill, fromTemplate, mergeDb, saveVariant, selectSessions, filterDrills, filterSessions, forHosted, isoWeek, periodStats, drillProblems, duplicateDrill, migrateDrill, migrateDrills, moveIndex, rankDrills, runSteps, attendance, drillSections, postenZones, drillText, newDrill, claimNew, teamView, removeTeam, teamOnly, LOCAL_AUTHOR, upsertDrill, validateDb } from './model'
 import { sihfPlan } from './sihf'
 import type { Db, Drill } from './types'
 
@@ -420,4 +420,21 @@ test('teams: import keeps known team references, drops unknown ones and merges t
   expect([out.sessions[0].teams, out.games![0].team]).toEqual([[t.id], undefined])
   const other = { ...emptyDb(), teams: [{ id: 'u11', name: 'U11', color: '#000' }] }
   expect(mergeDb(db, other).db.teams!.map((x) => x.name)).toEqual(['Mein Team', 'U11'])
+})
+
+test('backup for the hosted planner: no player data, teams by name, unedited drills are not duplicated', () => {
+  const drill = { ...newDrill(), id: 'd1', title: 'Pass', updatedAt: '2026-01-01' }
+  const current: Db = { version: 1, drills: [{ ...drill, title: 'Pass (neu übersetzt)' }], collections: [], sessions: [], teams: [{ id: 'cloud', name: 'Mein Team', color: '#000000', owner: 'anna', members: ['anna'] }] }
+  const incoming: Db = {
+    version: 1, drills: [drill], collections: [], games: [], plans: [], players: [{ id: 'p', name: 'Kind', position: 'F' }],
+    sessions: [{ id: 's', title: 'T', entries: [], teams: ['t1', 't2'], attendance: ['p'] }],
+    teams: [{ id: 't1', name: 'Mein Team', color: '#111111' }, { id: 't2', name: 'U11', color: '#222222', owner: 'ben', members: ['ben'] }],
+  }
+  const r = mergeDb(current, forHosted(current, incoming))
+  expect(r.added.drills).toBe(0)
+  expect(r.db.teams).toHaveLength(2)
+  expect(r.db.teams![1]).toEqual({ id: expect.any(String), name: 'U11', color: '#222222' })
+  expect(r.db.teams![1].id).not.toBe('t2')
+  expect(r.db.sessions[0].teams).toEqual(['cloud', r.db.teams![1].id])
+  expect(JSON.stringify(r.db)).not.toMatch(/Kind|attendance/)
 })

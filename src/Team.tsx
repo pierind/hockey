@@ -8,7 +8,8 @@ import type { CSSProperties } from 'react'
 import type { Db, Player, TeamInfo } from './types'
 
 // Name, colour, new and delete for the active team; on the Team page and in Einstellungen (teams without the team admin).
-export function TeamHead({ all, active, change, onTeam }: { all: Db; active: TeamInfo; change: Change; onTeam: (id: string) => void }) {
+// account: hosted planner; a team shared by someone else can only be changed by its owner.
+export function TeamHead({ all, active, change, onTeam, account }: { all: Db; active: TeamInfo; change: Change; onTeam: (id: string) => void; account?: string }) {
   const teams = all.teams ?? []
   const setTeam = (patch: Partial<TeamInfo>) => change((db) => ({ ...db, teams: (db.teams ?? []).map((t) => (t.id === active.id ? { ...t, ...patch } : t)) }))
   const addTeam = () => {
@@ -18,9 +19,11 @@ export function TeamHead({ all, active, change, onTeam }: { all: Db; active: Tea
   }
   const deleteTeam = () => {
     const n = teamOnly(all, active.id)
-    if (!confirm(`Team «${active.name}» löschen? Dabei werden ${n.sessions} Trainings, ${n.games} Spiele, ${n.players} Spieler/innen und ${n.plans} Saisonpläne gelöscht, die nur zu diesem Team gehören. Gemeinsame Trainings bleiben bei den anderen Teams.`)) return
+    const others = (active.members?.length ?? 1) > 1 ? ' Es verschwindet auch bei allen eingeladenen Coaches.' : ''
+    if (!confirm(`Team «${active.name}» löschen?${others} Dabei werden ${n.sessions} Trainings, ${n.games} Spiele, ${n.players} Spieler/innen und ${n.plans} Saisonpläne gelöscht, die nur zu diesem Team gehören. Gemeinsame Trainings bleiben bei den anderen Teams.`)) return
     change((db) => removeTeam(db, active.id)).then(() => onTeam(teams.find((t) => t.id !== active.id)!.id), () => {})
   }
+  if (account && active.owner !== account) return <div className="row team-head"><b>{active.name}</b> <span className="hint">geteilt von {active.owner}</span> <button onClick={addTeam}>+ Neues Team</button></div>
   return (
     <div className="row team-head">
       <input className="title-input" aria-label="Teamname" key={active.id} defaultValue={active.name} onBlur={(e) => {
