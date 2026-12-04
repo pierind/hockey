@@ -3,7 +3,7 @@ import type { Cloud } from './cloud'
 import type { Db, Session } from './types'
 
 // In-memory Firestore: documents by path, listeners called after every write. `offline` holds writes back like a lost connection.
-const server = vi.hoisted(() => ({ docs: new Map<string, any>(), listeners: new Set<() => void>(), offline: false, held: [] as (() => void)[], refuse: '' }))
+const server = vi.hoisted(() => ({ docs: new Map<string, any>(), listeners: new Set<() => void>(), offline: false, held: [] as (() => void)[], refuse: '', pending: false }))
 vi.mock('firebase/app', () => ({ initializeApp: () => ({}) }))
 vi.mock('firebase/auth', () => ({ getAuth: () => ({}) }))
 vi.mock('./db', () => ({ load: async () => undefined, store: async () => {}, remove: async () => {} }))
@@ -18,12 +18,13 @@ vi.mock('firebase/firestore', () => {
     if (server.offline) server.held.push(ok)
     else ok()
   })
-  const snap = ([path, d]: [string, any]) => ({ id: path.split('/').at(-1), ref: { path }, data: () => d })
+  const snap = ([path, d]: [string, any]) => ({ id: path.split('/').at(-1), ref: { path }, data: () => d, metadata: { hasPendingWrites: server.pending } })
   return {
     initializeFirestore: () => ({}), persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}),
     collection: (_: unknown, path: string) => ({ path }), doc: (_: unknown, path: string) => ({ path }),
     where: (field: string, op: string, value: unknown) => ({ field, op, value }), query: (q: Q, w: object) => ({ ...q, ...w }),
-    setDoc: (r: Q, d: unknown) => write(() => server.docs.set(r.path, structuredClone(d)), r.path),
+    // Like firestore.rules: a changed training must build on the current version.
+    setDoc: (r: Q, d: any) => r.path.includes('/trainings/') && server.docs.has(r.path) && d.base !== (server.docs.get(r.path).rev ?? '') ? Promise.reject(new Error('permission-denied')) : write(() => server.docs.set(r.path, structuredClone(d)), r.path),
     deleteDoc: (r: Q) => write(() => server.docs.delete(r.path), r.path),
     getDocsFromServer: async (q: Q) => ({ docs: find(q).map(snap) }),
     onSnapshot: (q: Q, ...args: any[]) => {
@@ -45,7 +46,7 @@ vi.mock('firebase/firestore', () => {
 
 const tick = () => new Promise((r) => setTimeout(r, 5))
 const { connect } = await import('./cloud')
-const { newDrill, newTeam } = await import('./model')
+const { newDrill, newTeam, removeTeam } = await import('./model')
 
 async function coach(name: string) {
   const c = { db: undefined as unknown as Db, cloud: undefined as unknown as Cloud, status: '', change: (fn: (d: Db) => Db) => c.cloud.save(c.db, fn(c.db)) }
@@ -56,7 +57,7 @@ async function coach(name: string) {
 const training = (id: string, team: string, title = id): Session => ({ id, title, teams: [team], entries: [] })
 const add = (s: Session) => (d: Db) => ({ ...d, sessions: [...d.sessions, s] })
 
-beforeEach(() => { server.docs.clear(); server.listeners.clear(); server.held = []; server.offline = false; server.refuse = '' })
+beforeEach(() => { server.docs.clear(); server.listeners.clear(); server.held = []; server.offline = false; server.refuse = ''; server.pending = false })
 
 test('a new account gets a team, and its data is there on a second device', async () => {
   const a = await coach('anna')
@@ -151,4 +152,53 @@ test('central library: upload in parts, switch on, edit as own copy, delete, swi
   a.cloud.setLibrary('lib', true)
   await tick()
   expect(a.db.drills.map((d) => d.title)).toEqual(['meine', 'l2', 'l3'])
+  await admin.cloud.removeLibrary('lib')
+  await tick()
+  expect(a.db.drills.map((d) => d.title)).toEqual(['meine'])
+  expect([...server.docs.keys()].filter((p) => p.startsWith('libraries/'))).toEqual([])
+})
+
+test('deleting a team is stopped when a joint training would be lost with it', async () => {
+  const a = await coach('anna')
+  const b = await coach('ben')
+  const [team, bens] = [a.db.teams![0].id, b.db.teams![0].id]
+  await a.change((d) => ({ ...add(training('t1', team))(d), teams: [...d.teams!.map((t) => ({ ...t, members: ['anna', 'ben'] })), newTeam([], 'Zweites')] }))
+  await tick()
+  await b.change((d) => ({ ...d, sessions: d.sessions.map((s) => ({ ...s, teams: [team, bens] })) }))
+  await tick()
+  expect(() => a.change((d) => removeTeam(d, team))).toThrow('«t1» ist auch für ein Team')
+  expect(server.docs.has(`teams/${team}/trainings/t1`)).toBe(true)
+  await b.change((d) => ({ ...d, sessions: d.sessions.map((s) => ({ ...s, teams: [bens] })) })) // Ben takes it over
+  await tick()
+  await a.change((d) => removeTeam(d, team))
+  await tick()
+  expect(b.db.sessions.map((s) => s.id)).toEqual(['t1'])
+})
+
+test('an offline change refused because someone else was first is kept as a copy', async () => {
+  const a = await coach('anna')
+  const team = a.db.teams![0].id
+  const path = `teams/${team}/trainings/t1`
+  const show = async (title: string, rev: string, base: string, pending: boolean) => {
+    server.pending = pending
+    server.docs.set(path, { json: JSON.stringify(training('t1', team, title)), rev, base })
+    server.listeners.forEach((l) => l())
+    await tick()
+  }
+  const titles = () => a.db.sessions.map((s) => s.title).sort()
+  await show('alt', 'r1', '', false)
+  await show('meins', 'r2', 'r1', true) // own change, waiting for the server
+  await show('meins', 'r2', 'r1', false) // accepted
+  expect(titles()).toEqual(['meins'])
+  await show('offline', 'r3', 'r2', true)
+  await show('von Ben', 'r9', 'r8', false) // refused: the server's version comes back
+  expect(titles()).toEqual(['offline (Kopie)', 'von Ben'])
+  expect(a.status).toContain('als Kopie gespeichert')
+})
+
+test('accounts with a real e-mail address own their data under the whole address', async () => {
+  const a = await coach('ben@club.ch')
+  await a.change((d) => ({ ...d, drills: [{ ...newDrill(), id: 'x' }] }))
+  expect([...server.docs.keys()].sort()).toEqual(['teams/start-ben@club.ch', 'users/ben@club.ch/records/drills-x'])
+  expect((await coach('ben')).db.drills).toEqual([])
 })

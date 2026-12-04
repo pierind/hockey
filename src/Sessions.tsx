@@ -166,7 +166,7 @@ function SessionEditor({ s, db, players, attendance, team: active, upd, onBack, 
             <label className="check">
               <input type="checkbox" checked={!!s.template} onChange={(e) => {
                 const template = e.target.checked || undefined
-                upd((s) => ({ ...s, template, final: undefined }))
+                upd((s) => ({ ...s, template, final: undefined, teams: template || s.teams?.length ? s.teams : [active] })) // without a team it would be shown nowhere
               }} /> Vorlage
             </label>
           </div>

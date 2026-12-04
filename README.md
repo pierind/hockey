@@ -13,6 +13,7 @@ npm run dev     # http://localhost:5173
 npm test        # unit tests
 npm run build   # static site in dist/
 npm run e2e     # browser workflow + offline test (first time: npx playwright install chromium)
+npm run test:rules # access rules of the hosted planner on the Firestore emulator (needs Java 21); run it after changing firestore.rules
 ```
 
 ## Import drills (private use)
@@ -35,10 +36,11 @@ local tool with everything; `npm run dev -- --mode hosted` runs the hosted versi
 2. Authentication: enable **Email/Password**. Under Settings → User actions, switch **sign-up off** (otherwise anyone can create an account and read the libraries) and leave email enumeration protection on.
 3. Firestore: create the default database, production mode, region **europe-west6** (cannot be changed later).
 4. Project settings: add a web app and copy `apiKey` and `projectId` into `.env.hosted`.
-5. `npx firebase-tools login`, `npx firebase-tools use --add`, then `npm run deploy`.
-6. Authentication → Users: add one user per coach as `name@example.com`, plus `admin@example.com`. Coaches log in with just the name. Forgotten password: delete the user and add it again with the same name; the data stays.
+5. `npm run firebase login`, then `npm run deploy` (the project id is in `.firebaserc`).
+6. Authentication → Users: add one user per coach with their real e-mail address, plus `admin@example.com`. The data belongs to that address. Other coaches see only the part before the @; the team's owner sees the whole address. Forgotten password: «Reset password» in the console sends a mail.
+   Accounts as `name@example.com` also work and log in with just the name. They get no mail: delete the user and add it again with the same name; the data stays. Never give such a name to another person, they would get the old data.
 7. Log in as `admin` and upload the files from `private/` under «Einstellungen» → «Zentrale Bibliotheken».
-8. To move existing data: log in as yourself, switch on the libraries first, then «Backup importieren».
+8. Backup export and import are under «Einstellungen», for `admin` only.
 
 ## Publish
 

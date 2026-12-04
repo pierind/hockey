@@ -3,19 +3,20 @@
 import { initializeApp } from 'firebase/app'
 import { EmailAuthProvider, getAuth, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth'
 import { collection, deleteDoc, doc, getDocsFromServer, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, query, setDoc, where } from 'firebase/firestore'
-import type { CollectionReference, Query } from 'firebase/firestore'
+import type { CollectionReference, Query, QueryDocumentSnapshot } from 'firebase/firestore'
 import { load, remove, store } from './db'
-import { migrateDrill, migrateDrills, newTeam, validateDb } from './model'
+import { accountOf, migrateDrill, migrateDrills, newTeam, validateDb } from './model'
+import { uid } from './scene'
 import type { Db, Drill, Session, TeamInfo } from './types'
 
 const app = initializeApp({ apiKey: import.meta.env.VITE_FIREBASE_API_KEY, projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID })
 const auth = getAuth(app)
 const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
 
-// Firebase accounts need an e-mail address; example.com is reserved, so nobody receives mail there. Also in firestore.rules.
-const email = (name: string) => `${name.trim().toLowerCase()}@example.com`
-export const onAccount = (fn: (name: string | null) => void) => onAuthStateChanged(auth, (u) => fn(u?.email?.split('@')[0] ?? null))
-export const login = (name: string, password: string) => signInWithEmailAndPassword(auth, email(name), password)
+// Firebase accounts need an e-mail address; example.com is reserved, so nobody receives mail there.
+const email = (account: string) => (account.includes('@') ? account : `${account}@example.com`)
+export const onAccount = (fn: (name: string | null) => void) => onAuthStateChanged(auth, (u) => fn(u?.email ? accountOf(u.email) : null))
+export const login = (name: string, password: string) => signInWithEmailAndPassword(auth, email(accountOf(name)), password)
 
 export type Library = { id: string; name: string; count: number; version: string; parts: number }
 const MAX_BYTES = 1_000_000 // a Firestore document holds 1 MiB
@@ -35,6 +36,10 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
   const values = new Map<string, unknown>() // what the app shows, by document path; null = central library drill deleted by this coach
   const seen = new Map<string, unknown>() // latest content known to Firestore
   const busy = new Map<string, number>() // writes under way; until they finish, the app's own version counts
+  // Trainings are shared: a change names the version it builds on (base), and the server refuses it if that is no longer the current one.
+  const revs = new Map<string, string>() // version of each training as last received
+  const sent = new Map<string, string>() // version being written
+  const unsent = new Map<string, Session>() // own changes the server has not accepted yet, also from before a restart
   const loaded = new Map<string, { version: string; drills: Drill[] }>()
   const loading = new Set<string>()
   const trainings = new Map<string, () => void>() // running listeners by team id
@@ -46,7 +51,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
 
   const list = <T,>(kind: string) => [...values].filter(([p, v]) => v && kindOf(p) === kind).map(([, v]) => v as T)
   const selected = () => (values.get(`${own}/libraries`) ?? []) as string[]
-  const central = () => selected().flatMap((id) => loaded.get(id)?.drills ?? [])
+  const central = () => cloud.libraries.filter((l) => selected().includes(l.id)).flatMap((l) => loaded.get(l.id)?.drills ?? [])
 
   function emit() {
     const teams = list<TeamInfo>('teams').sort((a, b) => a.name.localeCompare(b.name))
@@ -69,11 +74,16 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
     else { values.set(path, value); seen.set(path, value) }
     busy.set(path, (busy.get(path) ?? 0) + 1)
     const { id: _, ...team } = (value ?? {}) as TeamInfo
-    const data = kindOf(path) === 'teams' ? team : { json: JSON.stringify(value) } // JSON text: Firestore has no nested lists
+    const json = JSON.stringify(value) // JSON text: Firestore has no nested lists
+    const base = sent.get(path) ?? revs.get(path) ?? ''
+    const rev = uid()
+    if (path.includes('/trainings/')) sent.set(path, rev)
+    const data = kindOf(path) === 'teams' ? team : path.includes('/trainings/') ? { json, rev, base } : { json }
     return (value === undefined ? deleteDoc(doc(fs, path)) : setDoc(doc(fs, path), data)).finally(() => {
       busy.set(path, busy.get(path)! - 1)
       if (busy.get(path)) return
       busy.delete(path)
+      sent.delete(path)
       apply(path)
       checkTeams()
       emit()
@@ -89,13 +99,27 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
     const teams = [team, ...((value.teams ?? []) as string[]).filter((t) => t !== team)]
     return migrateDrills(validateDb({ version: 1, drills: [], collections: [], sessions: [{ ...value, teams, attendance: undefined }], teams: teams.map((id) => ({ id, name: '', color: '' })) })).sessions[0]
   }
+  // A refused change (someone else changed the training first) is replaced by the server's version; ours is kept as a copy.
+  function keepRefused(path: string, d: QueryDocumentSnapshot, removed: boolean) {
+    const mine = unsent.get(path)
+    const rev = revs.get(path)
+    unsent.delete(path)
+    if (removed) return
+    revs.set(path, d.data().rev ?? '')
+    if (d.metadata.hasPendingWrites) unsent.set(path, seen.get(path) as Session)
+    else if (mine && d.data().base !== rev && !same(mine, seen.get(path))) {
+      const copy = { ...mine, id: rev || uid(), title: `${mine.title} (Kopie)` } // fixed id: two open tabs make one copy
+      write(pathOf('sessions', copy), copy).then(() => onStatus(`«${mine.title}» wurde inzwischen von jemand anderem geändert. Deine Version ist als Kopie gespeichert.`), fail)
+    }
+  }
   const listen = (q: Query | CollectionReference, name: string, after: (fromCache: boolean) => void, failed: (e: Error) => void) =>
     onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
-      for (const c of snap.docChanges()) {
+      for (const c of snap.docChanges({ includeMetadataChanges: true })) {
         const path = c.doc.ref.path
         try {
           if (c.type === 'removed') seen.delete(path)
           else seen.set(path, decode(path, c.doc.data()))
+          if (path.includes('/trainings/')) keepRefused(path, c.doc, c.type === 'removed')
           apply(path)
         } catch (e) { console.warn(`${path} übersprungen:`, e) }
       }
@@ -113,7 +137,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       stop()
       trainings.delete(id)
       dirty = true
-      for (const m of [values, seen]) for (const p of [...m.keys()]) if (p.startsWith(`teams/${id}/trainings/`)) m.delete(p)
+      for (const m of [values, seen, unsent]) for (const p of [...m.keys()]) if (p.startsWith(`teams/${id}/trainings/`)) m.delete(p)
     }
     for (const id of ids) {
       if (!trainings.has(id)) trainings.set(id, listen(collection(fs, `teams/${id}/trainings`), 'trainings', () => {}, () => {
@@ -161,6 +185,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
 
   const cloud = {
     account,
+    admin: account === 'admin', // the only account that may change central libraries, see firestore.rules
     libraries: [] as Library[],
     selected,
     // Central drills this coach has not changed; they are not part of the coach's own data.
@@ -174,6 +199,10 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       const changed = [...b].filter(([p, x]) => !same(a.get(p), x))
       const big = changed.find(([, x]) => bytes(JSON.stringify(x)) > MAX_BYTES)?.[1] as { title?: string; name?: string } | undefined
       if (big) throw new Error(`«${big.title ?? big.name}» ist zu gross (höchstens 1 MB). Weniger Übungen mit eingebetteten Bildern verwenden.`)
+      // A joint training can also be for a team this coach is not in: moving it there would be refused, and the training lost.
+      const mine = new Set((next.teams ?? []).map((t) => t.id))
+      const stuck = changed.find(([p]) => p.includes('/trainings/') && !mine.has(p.split('/')[1]))?.[1] as Session | undefined
+      if (stuck) throw new Error(`«${stuck.title}» ist auch für ein Team, in dem du nicht bist, und ginge verloren. Zuerst dieses Training löschen oder den anderen Coach bitten, es nur seinem Team zuzuordnen.`)
       const shipped = new Set(central().map((d) => pathOf('drills', d)))
       const gone = [...a.keys()].filter((p) => !b.has(p)).reverse() // teams last: the rules check them for their trainings
       const done = [
@@ -193,7 +222,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       loadLibraries()
     },
 
-    // Only the account «admin» may do this (firestore.rules). Readers keep the old version until the new one is complete.
+    // Admin only. Readers keep the old version until the new one is complete.
     async upload(id: string, name: string, drills: Drill[]) {
       const version = new Date().toISOString()
       const parts: string[][] = [[]]
@@ -209,6 +238,12 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       }
       await setDoc(doc(fs, `libraries/${id}`), { name, count: drills.length, version, parts: parts.length })
       for (const old of (await getDocsFromServer(query(collection(fs, `libraries/${id}/parts`), where('version', '<', version)))).docs) await deleteDoc(old.ref)
+    },
+
+    // Admin only. Coaches keep the drills they edited themselves.
+    async removeLibrary(id: string) {
+      await deleteDoc(doc(fs, `libraries/${id}`))
+      for (const part of (await getDocsFromServer(collection(fs, `libraries/${id}/parts`))).docs) await deleteDoc(part.ref)
     },
 
     async changePassword(old: string, next: string) {

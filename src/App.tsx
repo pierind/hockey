@@ -5,12 +5,12 @@ import { Collections } from './Collections'
 import { Dashboard } from './Dashboard'
 import { CloudSettings } from './Account'
 import type { Cloud } from './cloud'
-import { download, HOSTED, load, store } from './db'
+import { download, HOSTED, load, onlyTab, store } from './db'
 import { Editor } from './Editor'
 import { Games } from './Games'
 import { Help, HelpButton } from './Help'
 import { Library } from './Library'
-import { claimNew, emptyDb, forHosted, knownDrills, mergeDb, migrateDb, migrateDrill, migrateDrills, saveVariant, teamView, upsertDrill, validateDb } from './model'
+import { claimNew, emptyDb, forHosted, knownDrills, mergeDb, migrateDb, migrateDrill, migrateDrills, saveVariant, shortName, teamView, upsertDrill, validateDb } from './model'
 import { uid } from './scene'
 import type { Change } from './model'
 import { Season } from './Season'
@@ -60,8 +60,10 @@ export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: 
         setDb(d)
       }, setStatus)
     }
-    Promise.all([connect ? undefined : load<Db>('db'), load<Drill>('draft')]).then(([stored, draft]) => {
+    const ready = connect ? Promise.resolve() : onlyTab(() => setStatus('Der Planer ist schon in einem anderen Tab offen. Diesen Tab schliessen oder den anderen, dann geht es hier weiter.'))
+    ready.then(() => Promise.all([connect ? undefined : load<Db>('db'), load<Drill>('draft')])).then(([stored, draft]) => {
       if (!connect) {
+        setStatus('')
         current.current = persisted.current = stored ? migrateDb(stored) : emptyDb()
         setDb(current.current)
       }
@@ -124,7 +126,8 @@ export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: 
       }))
       const join = <T,>(pick: (d: Db) => T[] | undefined) => (dbs.some(pick) ? dbs.flatMap((d) => pick(d) ?? []) : undefined)
       const all = dbs.length === 1 ? dbs[0] : validateDb(JSON.parse(JSON.stringify({ version: 1, drills: join((d) => d.drills), collections: join((d) => d.collections),
-        sessions: join((d) => d.sessions), players: join((d) => d.players), plans: join((d) => d.plans), games: join((d) => d.games) })))
+        sessions: join((d) => d.sessions), players: join((d) => d.players), plans: join((d) => d.plans), games: join((d) => d.games),
+        teams: [...new Map(dbs.flatMap((d) => d.teams ?? []).map((t) => [t.id, t])).values()] })))
       next = migrateDrills(all) // same as the stored drills, or merging copies every unchanged one
     } catch (e) {
       setStatus(`Import abgelehnt, nichts geändert: ${(e as Error).message}`)
@@ -193,12 +196,14 @@ export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: 
                 {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </label>
+            {!HOSTED && <>
             <button className="icon-btn" aria-label="Backup exportieren" title="Backup exportieren" onClick={exportBackup}>
               <svg viewBox="0 0 24 24" width={20} height={20} aria-hidden fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11M7 10l5 5 5-5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" /></svg>
             </button>
             <button className="icon-btn" aria-label="Backup importieren" title="Backup importieren" onClick={() => fileInput.current?.click()}>
               <svg viewBox="0 0 24 24" width={20} height={20} aria-hidden fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V4M7 9l5-5 5 5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" /></svg>
             </button>
+            </>}
             <HelpButton topic="data" />
             <input ref={fileInput} type="file" accept="application/json,.json" multiple hidden onChange={(e) => {
               const files = [...(e.target.files ?? [])]
@@ -225,7 +230,7 @@ export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: 
           )}
         </dialog>
       <div className="screen-only">
-        {tab === 'library' && <Library db={db} change={change} onEdit={(drill) => setEditing({ drill })} />}
+        {tab === 'library' && <Library db={db} change={change} onEdit={(drill) => setEditing({ drill })} author={cloud.current ? shortName(cloud.current.account) : undefined} />}
         {tab === 'collections' && <Collections db={shown} change={change} onEdit={(drill) => setEditing({ drill })} />}
         {tab === 'dashboard' && <Dashboard db={view} />}
         {!HOSTED && tab === 'season' && <Season db={view} change={teamChange} />}
@@ -234,6 +239,15 @@ export function App({ connect }: { connect?: (onDb: (db: Db) => void, onStatus: 
         {tab === 'help' && <Help />}
         {tab === 'settings' && <Settings off={off} onChange={pickOff} all={db} active={team} change={change} onTeam={pickTeam} account={cloud.current?.account}>
           {HOSTED && cloud.current && <CloudSettings cloud={cloud.current} team={team} change={change} />}
+          {HOSTED && cloud.current?.admin && (
+            <fieldset className="card">
+              <legend>Backup</legend>
+              <div className="row">
+                <button onClick={exportBackup}>Backup exportieren</button>
+                <button onClick={() => fileInput.current?.click()}>Backup importieren</button>
+              </div>
+            </fieldset>
+          )}
         </Settings>}
       </div>
       {!HOSTED && tab === 'games' && <Games db={view} change={teamChange} />}

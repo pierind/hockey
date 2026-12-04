@@ -47,7 +47,7 @@ export function removeTeam(db: Db, team: string): Db {
       ...s, teams: s.teams?.filter((t) => t !== team), attendance: s.attendance?.filter((id) => left.has(id)),
     })),
     players: players.map((p) => ({ ...p, teams: p.teams?.filter((t) => t !== team) })),
-    games: (db.games ?? []).filter((g) => !drop(g)),
+    games: (db.games ?? []).filter((g) => !drop(g)).map((g) => ({ ...g, lineup: Object.fromEntries(Object.entries(g.lineup).filter(([, id]) => left.has(id))) })),
     plans: (db.plans ?? []).filter((p) => !drop(p)),
   }
 }
@@ -132,7 +132,7 @@ export const sessionsInWeek = (sessions: Session[], monday: string) =>
 // Schlüsselelemente the drills of these trainings cover.
 export const coveredElements = (sessions: Session[]) => new Set(sessions.flatMap((s) => s.entries.flatMap((e) => e.drill.elements)))
 
-export const newDrill = (): Drill => ({
+export const newDrill = (author = LOCAL_AUTHOR): Drill => ({
   id: uid(),
   title: '',
   description: '',
@@ -142,7 +142,7 @@ export const newDrill = (): Drill => ({
   offIce: false,
   draft: true,
   scene: { rink: 'full', items: [] },
-  author: LOCAL_AUTHOR,
+  author,
   updatedAt: '',
 })
 
@@ -157,8 +157,12 @@ export const drillProblems = (d: Drill) =>
     !d.categories.length && 'mindestens eine Erscheinungsform',
   ].filter((p): p is string => !!p)
 
-// shortcut: one hardcoded coach, the app has no user accounts; add a setting if other coaches use it.
-export const LOCAL_AUTHOR = 'Pierin Derungs'
+// Author of drills made in the local tool, which has no accounts.
+export const LOCAL_AUTHOR = 'admin'
+// Hosted planner: an account is its e-mail address; made-up ones at example.com go by the name alone. Also in firestore.rules.
+export const accountOf = (email: string) => email.trim().toLowerCase().replace(/@example\.com$/, '')
+// What other coaches see of an account.
+export const shortName = (account: string) => account.split('@')[0]
 // Author of an imported drill by the host of its source (see scripts/import-*.mjs); sportngin.com hosts the USA Hockey PDFs.
 const AUTHORS: [RegExp, string][] = [
   [/hockeyakademin\.se$/, 'Svenska Ishockeyförbundet'],
@@ -239,6 +243,7 @@ export const duplicateSession = (s: Session): Session => ({
   id: uid(),
   title: `${s.title} (Kopie)`,
   final: undefined, // a copy starts as a plan
+  attendance: undefined,
   entries: s.entries.map((e) => ({ ...structuredClone(e), id: uid() })),
 })
 
@@ -571,6 +576,8 @@ export function validateDb(x: unknown): Db {
   x.sessions.forEach((s: Obj, i) => need(opt(s.attendance, (a) => strs(a) && a.every((id) => playerIds.has(id))), `Training ${i + 1}: Anwesenheit verweist auf unbekannte Spieler/in`))
   need(opt(x.games, Array.isArray), 'Backup unvollständig')
   const games = (x.games ?? []) as unknown[]
+  // Backups from before 2026-12-04 can have deleted players in a line-up.
+  for (const g of games) if (isObj(g) && isObj(g.lineup)) g.lineup = Object.fromEntries(Object.entries(g.lineup).filter(([, v]) => playerIds.has(v)))
   games.forEach((g, i) =>
     need(isObj(g) && isStr(g.id) && isStr(g.opponent) && opt(g.away, (b) => typeof b === 'boolean') && opt(g.venue, isStr) && opt(g.date, isStr) && opt(g.start, (t) => isStr(t) && /^\d{2}:\d{2}$/.test(t)) && opt(g.notes, isStr)
       && isObj(g.lineup) && Object.entries(g.lineup).every(([k, v]) => SLOT_IDS.has(k) && playerIds.has(v)), `Spiel ${i + 1}: Felder fehlen oder ungültige Aufstellung`))

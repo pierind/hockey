@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { HelpButton } from './Help'
-import { attendance, newTeam, removePlayer, removeTeam, teamOnly } from './model'
+import { attendance, newTeam, removePlayer, removeTeam, shortName, teamOnly } from './model'
 import type { Change } from './model'
 import { uid } from './scene'
 import { categories, elementById, elements } from './sihf'
@@ -23,7 +23,7 @@ export function TeamHead({ all, active, change, onTeam, account }: { all: Db; ac
     if (!confirm(`Team «${active.name}» löschen?${others} Dabei werden ${n.sessions} Trainings, ${n.games} Spiele, ${n.players} Spieler/innen und ${n.plans} Saisonpläne gelöscht, die nur zu diesem Team gehören. Gemeinsame Trainings bleiben bei den anderen Teams.`)) return
     change((db) => removeTeam(db, active.id)).then(() => onTeam(teams.find((t) => t.id !== active.id)!.id), () => {})
   }
-  if (account && active.owner !== account) return <div className="row team-head"><b>{active.name}</b> <span className="hint">geteilt von {active.owner}</span> <button onClick={addTeam}>+ Neues Team</button></div>
+  if (account && active.owner !== account) return <div className="row team-head"><b>{active.name}</b> <span className="hint">geteilt von {shortName(active.owner ?? '')}</span> <button onClick={addTeam}>+ Neues Team</button></div>
   return (
     <div className="row team-head">
       <input className="title-input" aria-label="Teamname" key={active.id} defaultValue={active.name} onBlur={(e) => {

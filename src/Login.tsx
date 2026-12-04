@@ -3,8 +3,8 @@ import { App } from './App'
 import { connect, login, onAccount } from './cloud'
 
 const ERRORS: Record<string, string> = {
-  'auth/invalid-credential': 'Kontoname oder Passwort ist falsch.',
-  'auth/invalid-email': 'Kontoname oder Passwort ist falsch.',
+  'auth/invalid-credential': 'E-Mail/Kontoname oder Passwort ist falsch.',
+  'auth/invalid-email': 'E-Mail/Kontoname oder Passwort ist falsch.',
   'auth/too-many-requests': 'Zu viele Versuche. Bitte in ein paar Minuten nochmals probieren.',
   'auth/network-request-failed': 'Keine Internetverbindung.',
 }
@@ -25,7 +25,7 @@ export function Login() {
         login(String(data.get('name')), String(data.get('password'))).catch((e: { code?: string; message: string }) => setError(ERRORS[e.code ?? ''] ?? e.message))
       }}>
         <h1>HockeyCoach</h1>
-        <label>Kontoname <input name="name" required autoComplete="username" autoCapitalize="none" /></label>
+        <label>E-Mail oder Kontoname <input name="name" required autoComplete="username" autoCapitalize="none" /></label>
         <label>Passwort <input name="password" type="password" required autoComplete="current-password" /></label>
         <button className="primary">Anmelden</button>
         <p role="alert" className="problems">{error}</p>

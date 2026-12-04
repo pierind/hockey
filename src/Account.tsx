@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Cloud } from './cloud'
-import { validateDb } from './model'
+import { accountOf, shortName, validateDb } from './model'
 import type { Change } from './model'
 import type { TeamInfo } from './types'
 
@@ -19,7 +19,7 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
         <p className="hint">Eingeladene Coaches sehen und bearbeiten alle Trainings von «{team.name}». Die Bibliothek bleibt persönlich.</p>
         <ul>
           {members.map((m) => (
-            <li key={m}>{m}{m === team.owner && ' (Besitzer/in)'}{' '}
+            <li key={m}>{mine ? m : shortName(m)}{m === team.owner && ' (Besitzer/in)'}{' '}
               {mine && m !== team.owner && <button className="ghost danger" aria-label={`${m} entfernen`} onClick={() => setMembers(members.filter((x) => x !== m))}>Entfernen</button>}
             </li>
           ))}
@@ -27,11 +27,11 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
         {mine ? (
           <form className="row" onSubmit={(e) => {
             e.preventDefault()
-            const name = String(new FormData(e.currentTarget).get('name')).trim().toLowerCase()
+            const name = accountOf(String(new FormData(e.currentTarget).get('name')))
             if (!members.includes(name)) setMembers([...members, name])
             e.currentTarget.reset()
           }}>
-            <input name="name" required pattern="\s*[A-Za-z0-9._\-]+\s*" aria-label="Kontoname des Coaches" placeholder="Kontoname" autoCapitalize="none" />
+            <input name="name" required pattern="\s*[A-Za-z0-9._+\-]+(@[A-Za-z0-9.\-]+)?\s*" aria-label="E-Mail oder Kontoname des Coaches" placeholder="E-Mail oder Kontoname" autoCapitalize="none" />
             <button className="primary">Einladen</button>
           </form>
         ) : <button className="ghost danger" onClick={() => confirm(`«${team.name}» verlassen?`) && setMembers(members.filter((m) => m !== cloud.account))}>Team verlassen</button>}
@@ -41,11 +41,15 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
         <p className="hint">Eingeschaltete Bibliotheken erscheinen in deiner Bibliothek. Wird eine ihrer Übungen bearbeitet, entsteht eine eigene Kopie.</p>
         {cloud.libraries.length === 0 && <p className="empty">Noch keine vorhanden.</p>}
         {cloud.libraries.map((l) => (
-          <label key={l.id} className="check">
-            <input type="checkbox" checked={cloud.selected().includes(l.id)} onChange={(e) => cloud.setLibrary(l.id, e.target.checked)} /> <b>{l.name}</b> <span className="hint">– {l.count} Übungen</span>
-          </label>
+          <div key={l.id} className="row">
+            <label className="check">
+              <input type="checkbox" checked={cloud.selected().includes(l.id)} onChange={(e) => cloud.setLibrary(l.id, e.target.checked)} /> <b>{l.name}</b> <span className="hint">– {l.count} Übungen</span>
+            </label>
+            {cloud.admin && <button className="ghost danger" aria-label={`${l.name} entfernen`} onClick={() =>
+              confirm(`Bibliothek «${l.name}» für alle entfernen?`) && attempt(cloud.removeLibrary(l.id), 'Entfernt.')}>Entfernen</button>}
+          </div>
         ))}
-        {cloud.account === 'admin' && (
+        {cloud.admin && (
           <label className="field">Bibliothek hochladen oder ersetzen (JSON) <input type="file" accept=".json" multiple onChange={(e) => {
             const files = [...(e.target.files ?? [])]
             e.target.value = ''
@@ -71,7 +75,7 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
           <input type="password" name="next" required minLength={8} autoComplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort" title="Mindestens 8 Zeichen" />
           <button>Passwort ändern</button>
         </form>
-        <button onClick={() => cloud.logout()}>Abmelden</button>
+        <p><button className="link" onClick={() => cloud.logout()}>Abmelden</button></p>
       </fieldset>
       <p role="status" className="status">{status}</p>
     </>

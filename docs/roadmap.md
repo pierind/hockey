@@ -24,7 +24,7 @@ Open questions for A: none that block A1–A4 and A6–A7.
 
 The training planner goes online on Firebase, with accounts, for the owner and some coach friends. Free, not commercial. The team admin part stays in this repo and runs only locally.
 
-Status 2026-12-04: S1–S4 are built and tested against a stand-in for Firebase. **Open: the access rules (`firestore.rules`) have not run on a real or emulated Firestore yet; test them before inviting anyone.** Then S5. Setup steps: README.
+Status 2026-12-04: S1–S4 are live at https://hockeycoach-5bc88.web.app. The access rules, sharing and offline editing were tested there with two accounts, and public sign-up is off. Open: S5. Setup steps: README.
 
 ### Decided
 
@@ -45,7 +45,7 @@ Status 2026-12-04: S1–S4 are built and tested against a stand-in for Firebase.
 
 ### How it works
 
-- **Accounts.** The owner creates them in the Firebase console, and public sign-up is switched off. Firebase only knows e-mail addresses, so the app turns the name `anna` into a made-up address. There is therefore no «Passwort vergessen» mail: the owner deletes the account and creates it again with the same name. Data is stored under the account name, so nothing is lost. Coaches can change their password in the app.
+- **Accounts.** The owner creates them in the Firebase console, and public sign-up is switched off. An account is a real e-mail address, and the data is stored under it. Accounts with just a name (`anna`, internally a made-up address) also work, but get no «Passwort vergessen» mail: the owner deletes the account and creates it again with the same name, and nothing is lost. Coaches can change their password in the app.
 - **Storage.** Firestore, region europe-west6 (Zurich; cannot be changed later). Its offline cache keeps the planner usable at the rink and syncs later.
 
 | Path | Content | Access |
@@ -75,7 +75,7 @@ The owner's part: create the Firebase project (free Spark plan), enable e-mail/p
 ### Limits and risks
 
 - **Licences.** Only mobilesport.ch is openly licensed (CC BY-NC-SA). Sharing the Hockey Canada, USA Hockey, IIHF, HockeyShare and Hockeyakademin drills without charge does not by itself make it permitted. They are only readable after login, never in this public repo, and each library can be left out or removed on its own.
-- **Two coaches editing the same training at the same time:** the last save wins.
+- **Two coaches editing the same training at the same time (or one offline):** the first save to arrive wins; the other version is kept as a copy.
 - **Joint trainings of several teams** are stored in one team; coaches who are only in the other team do not see them.
 - **Size:** a document holds at most 1 MiB. A training with more than about 12 drills with large embedded pictures can exceed it; the app must then say so instead of losing the change.
 - **Free plan** (read 2026-12-04): Firestore 1 GiB, 50,000 reads and 20,000 writes per day, 10 GiB transfer per month; Hosting 360 MB per day. It cannot cost anything; a used-up quota pauses the service.

@@ -201,9 +201,9 @@ test('mergeDb adds new records, skips identical ones and copies conflicting ones
 
 test('templates are reusable and stay out of the reports', () => {
   const [s] = sample().sessions
-  const tpl = { ...s, id: 't', template: true, final: true }
+  const tpl = { ...s, id: 't', template: true, final: true, attendance: ['p'] }
   const fresh = fromTemplate(tpl)
-  expect(fresh).toMatchObject({ title: s.title, date: undefined, template: undefined, final: undefined, notes: s.notes })
+  expect(fresh).toMatchObject({ title: s.title, date: undefined, template: undefined, final: undefined, attendance: undefined, notes: s.notes })
   expect(fresh.id).not.toBe('t')
   expect(fresh.entries.map((e) => e.id)).not.toEqual(s.entries.map((e) => e.id))
   expect(selectSessions([s, tpl], '', '', '').map((x) => x.id)).toEqual([s.id])
@@ -336,7 +336,7 @@ test('line-up: a player holds one slot; removing a player clears line-ups and at
   expect(after.sessions[0].attendance).toEqual(['p2'])
   expect(after.players!.map((p) => p.id)).toEqual(['p2'])
   expect(() => validateDb(after)).not.toThrow()
-  expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', lineup: { 'F1-LW': 'p1' } }] })).toThrow('Aufstellung')
+  expect(validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', lineup: { 'F1-LW': 'p1', 'F1-C': 'p2' } }] }).games![0].lineup).toEqual({ 'F1-C': 'p2' }) // deleted player dropped
   expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', venue: 'Obersee', lineup: {} }] })).not.toThrow()
   expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', venue: 3, lineup: {} }] })).toThrow()
   expect(() => validateDb({ ...after, games: [{ id: 'g', opponent: 'Chur', lineup: { X9: 'p2' } }] })).toThrow('Aufstellung')
@@ -404,12 +404,14 @@ test('teams: deleting a team removes what only it had and keeps joint trainings 
   const db = migrateDb(sample())
   const a = db.teams![0].id
   const shared: Db = { ...db, teams: [...db.teams!, { id: 'b', name: 'U11', color: '#000' }],
-    sessions: [{ ...db.sessions[0], teams: [a, 'b'], attendance: [db.players![0].id] }, { id: 'x', title: 'Nur A', teams: [a], entries: [] }] }
+    sessions: [{ ...db.sessions[0], teams: [a, 'b'], attendance: [db.players![0].id] }, { id: 'x', title: 'Nur A', teams: [a], entries: [] }],
+    games: [{ id: 'g', team: 'b', opponent: 'Chur', lineup: { G1: db.players![0].id } }] }
   expect(teamOnly(shared, a)).toEqual({ sessions: 1, games: 0, players: 20, plans: 0 })
   const after = removeTeam(shared, a)
   expect(after.teams!.map((t) => t.id)).toEqual(['b'])
   expect(after.sessions.map((s) => [s.id, s.teams, s.attendance])).toEqual([['s', ['b'], []]])
   expect(after.players).toEqual([])
+  expect(after.games![0].lineup).toEqual({})
 })
 
 test('teams: import keeps known team references, drops unknown ones and merges the team list', () => {

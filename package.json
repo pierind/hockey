@@ -5,8 +5,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "deploy": "tsc --noEmit && vite build --mode hosted && npx firebase-tools deploy",
+    "firebase": "XDG_CONFIG_HOME=\"$HOME/.firebase-config\" npx firebase-tools",
+    "deploy": "tsc --noEmit && vite build --mode hosted && npm run firebase deploy",
     "test": "vitest run",
+    "test:rules": "npm run firebase -- emulators:exec --only firestore --project demo-hockey \"vitest run src/rules.test.ts\"",
     "e2e": "playwright test"
   },
   "dependencies": {

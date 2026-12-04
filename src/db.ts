@@ -28,6 +28,17 @@ export const load = <T>(key: string) => run<T | undefined>('readonly', (s) => s.
 export const store = (key: string, value: unknown) => run<void>('readwrite', (s) => s.put(value, key))
 export const remove = (key: string) => run<void>('readwrite', (s) => s.delete(key))
 
+// Every save writes the whole database, so only one tab may work on it; another one waits until that tab is closed.
+export const onlyTab = (waiting: () => void) => new Promise<void>((resolve, reject) => {
+  if (!navigator.locks) return resolve() // only missing without https
+  const timer = setTimeout(waiting, 500)
+  navigator.locks.request('hockey-planner', () => {
+    clearTimeout(timer)
+    resolve()
+    return new Promise(() => {}) // held until the tab closes
+  }).catch(reject)
+})
+
 // Hands a generated file to the browser's download.
 export function download(name: string, type: string, text: string) {
   const a = document.createElement('a')

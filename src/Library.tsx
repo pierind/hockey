@@ -169,7 +169,7 @@ export function CategoryFilter({ category, element, onChange }: { category: stri
 // Cards shown at once: thousands of imported drills with diagrams and collection pickers would take seconds to render.
 const PAGE = 60
 
-export function Library({ db, change, onEdit }: { db: Db; change: Change; onEdit: (d: Drill) => void }) {
+export function Library({ db, change, onEdit, author }: { db: Db; change: Change; onEdit: (d: Drill) => void; author?: string }) {
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
   const [element, setElement] = useState('')
@@ -191,7 +191,7 @@ export function Library({ db, change, onEdit }: { db: Db; change: Change; onEdit
       <div className="row">
         <h2>Bibliothek</h2>
         <HelpButton topic="library" />
-        <button className="primary" onClick={() => onEdit(newDrill())}>Neue Übung</button>
+        <button className="primary" onClick={() => onEdit(newDrill(author))}>Neue Übung</button>
       </div>
       <div className="row filters">
         <input type="search" aria-label="Suchen in Titel, Beschreibung, Coaching-Punkten und Autor/in" placeholder="Suchen…" value={q} onChange={(e) => filter(() => setQ(e.target.value))} />

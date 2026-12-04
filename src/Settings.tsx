@@ -26,7 +26,7 @@ export function Settings({ off, onChange, children, ...team }: { off: string[]; 
   return (
     <section>
       <h2>Einstellungen</h2>
-      <p className="hint">Ausgeschaltete Bereiche werden nur ausgeblendet; ihre Daten bleiben erhalten und sind im Backup enthalten. Die Einstellung gilt für diesen Browser.</p>
+      <p className="hint">Ausgeschaltete Bereiche werden nur ausgeblendet; ihre Daten bleiben erhalten{!HOSTED && ' und sind im Backup enthalten'}. Die Einstellung gilt für diesen Browser.</p>
       {!HOSTED && <>
       <div className="row">
         <button onClick={() => onChange(TEAM_ADMIN)}>Nur Trainingsplanung</button>
