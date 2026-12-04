@@ -5,6 +5,7 @@ service cloud.firestore {
     // An account is its e-mail address; made-up ones at example.com go by the name alone. Same as accountOf in src/model.ts.
     function signedIn() { return request.auth != null && request.auth.token.email is string; }
     function me() { return request.auth.token.email.replace('@example[.]com$', ''); }
+    function admin() { return signedIn() && me() == 'admin'; }
     function validTeam(t) {
       return t.keys().hasOnly(['name', 'color', 'owner', 'members']) && t.name is string && t.color is string
         && t.members is list && t.members.size() <= 30 && t.owner in t.members;
@@ -14,26 +15,34 @@ service cloud.firestore {
       allow read, write: if signedIn() && me() == name;
     }
     match /teams/{team} {
-      allow read: if signedIn() && me() in resource.data.members;
-      allow create: if signedIn() && validTeam(request.resource.data) && request.resource.data.owner == me()
-        && (!team.matches('start-.*') || team == 'start-' + me()); // everyone's first team, see checkTeams in src/cloud.ts
-      // The owner changes everything except the ownership; an invited coach can only leave.
-      allow update: if signedIn() && validTeam(request.resource.data) && request.resource.data.owner == resource.data.owner
-        && (resource.data.owner == me()
+      allow read: if admin() || (signedIn() && me() in resource.data.members);
+      allow create: if validTeam(request.resource.data) && (admin() || (signedIn() && request.resource.data.owner == me()
+        && (!team.matches('start-.*') || team == 'start-' + me()))); // everyone's first team, see checkTeams in src/cloud.ts
+      // The owner changes everything and can hand the team to another member (validTeam); an invited coach can only leave.
+      // admin can take over any team, e.g. when its owner is gone.
+      allow update: if signedIn() && validTeam(request.resource.data)
+        && (admin() || resource.data.owner == me()
           || (me() in resource.data.members
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
             && request.resource.data.members == resource.data.members.removeAll([me()])));
       allow delete: if signedIn() && resource.data.owner == me();
       match /trainings/{id} {
         function member() { return signedIn() && me() in get(/databases/$(db)/documents/teams/$(team)).data.members; }
-        allow read, create, delete: if member();
+        allow read, delete: if member();
+        allow create: if admin() || member(); // admin: restoring from the trash
         // Must build on the current version, so an old offline change cannot erase newer work.
         allow update: if member() && request.resource.data.base == resource.data.get('rev', '');
       }
     }
     match /libraries/{id=**} {
       allow read: if signedIn();
-      allow write: if signedIn() && me() == 'admin';
+      allow write: if admin();
+    }
+    // Copies of deleted teams and trainings; coaches only add, admin restores.
+    match /trash/{id} {
+      allow create: if signedIn() && request.resource.data.by == me() && request.resource.data.path.matches('teams/.*')
+        && request.resource.data.group is string && request.resource.data.name is string && request.resource.data.json is string && request.resource.data.at is string;
+      allow read, delete: if admin();
     }
   }
 }

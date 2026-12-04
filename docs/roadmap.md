@@ -35,7 +35,7 @@ Status 2026-12-04: S1–S4 are live at https://hockeycoach-5bc88.web.app. The ac
 | Library | Always personal. Drills reach another coach only inside a shared training. |
 | Central libraries | Uploaded once by the owner; each coach chooses whether to add them. |
 | Trainings | Belong to a team, including the drills in them. A team belongs to the coach who created it. |
-| Shared teams | The team's owner invites coaches by account name. Members see, create and edit all trainings of that team. Only the owner invites, removes members or deletes the team. |
+| Shared teams | The team's owner invites coaches by account name. Members see, create and edit all trainings of that team. Only the owner invites, removes members, deletes the team or hands it to another member. `admin` can take over any team and restore deleted teams and trainings. |
 
 ### Defaults, accepted 2026-12-04
 
@@ -53,6 +53,7 @@ Status 2026-12-04: S1–S4 are live at https://hockeycoach-5bc88.web.app. The ac
 | `users/{name}/…` | own drills, collections, switched-on libraries | that coach |
 | `teams/{id}` | name, colour, owner, members | members read, owner writes |
 | `teams/{id}/trainings/{id}` | one training (or template) with copies of its drills | members |
+| `trash/{id}` | copies of deleted teams and trainings | coaches add, admin restores |
 | `libraries/{id}/…` | a central library, packed into a few documents | signed-in coaches read, owner writes |
 
 - **Records are stored as JSON text**, because Firestore does not accept the nested lists in drawings.

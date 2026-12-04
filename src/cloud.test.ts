@@ -25,6 +25,11 @@ vi.mock('firebase/firestore', () => {
     where: (field: string, op: string, value: unknown) => ({ field, op, value }), query: (q: Q, w: object) => ({ ...q, ...w }),
     // Like firestore.rules: a changed training must build on the current version.
     setDoc: (r: Q, d: any) => r.path.includes('/trainings/') && server.docs.has(r.path) && d.base !== (server.docs.get(r.path).rev ?? '') ? Promise.reject(new Error('permission-denied')) : write(() => server.docs.set(r.path, structuredClone(d)), r.path),
+    writeBatch: () => {
+      const steps: [string, any][] = []
+      return { set: (r: Q, d: any) => { steps.push([r.path, d]) }, delete: (r: Q) => { steps.push([r.path, undefined]) },
+        commit: () => write(() => steps.forEach(([p, d]) => (d ? server.docs.set(p, d) : server.docs.delete(p))), steps.map(([p]) => p).join()) }
+    },
     deleteDoc: (r: Q) => write(() => server.docs.delete(r.path), r.path),
     getDocsFromServer: async (q: Q) => ({ docs: find(q).map(snap) }),
     onSnapshot: (q: Q, ...args: any[]) => {
@@ -98,6 +103,53 @@ test('an invited coach sees and edits the team trainings, but not the library; l
   expect(b.db.sessions).toEqual([])
   expect(b.db.teams).toHaveLength(1)
   expect(a.db.sessions).toHaveLength(1)
+})
+
+test('a team can be handed over; whoever then loses their first team gets a new one', async () => {
+  const a = await coach('anna')
+  const b = await coach('ben')
+  const team = (patch: object) => (d: Db) => ({ ...d, teams: d.teams!.map((t) => (t.id === 'start-anna' ? { ...t, ...patch } : t)) })
+  await a.change(team({ members: ['anna', 'ben'] }))
+  await a.change(team({ owner: 'ben' }))
+  await tick()
+  expect(b.db.teams!.find((t) => t.id === 'start-anna')).toMatchObject({ owner: 'ben', members: ['anna', 'ben'] })
+  const removed = b.change(team({ members: ['ben'] }))
+  server.refuse = 'teams/start-anna' // the rules keep anna from overwriting what is now ben's team
+  await removed
+  await tick()
+  expect(a.db.teams).toMatchObject([{ name: 'Mein Team', owner: 'anna', members: ['anna'] }])
+  expect(a.db.teams![0].id).not.toBe('start-anna')
+  expect(server.docs.get('teams/start-anna').owner).toBe('ben')
+})
+
+test('admin restores deleted trainings and teams and takes over a team; moving a training is not deleting', async () => {
+  const admin = await coach('admin')
+  const a = await coach('anna')
+  const second = newTeam([], 'Zweites')
+  await a.change((d) => add(training('t1', second.id))(add(training('t2', second.id))({ ...d, teams: [...d.teams!, second] })))
+  await a.change((d) => ({ ...d, sessions: d.sessions.map((s) => (s.id === 't1' ? { ...s, teams: ['start-anna'] } : s)) }))
+  await a.change((d) => ({ ...d, sessions: d.sessions.map((s) => (s.id === 't1' ? { ...s, teams: [second.id] } : s)) }))
+  await tick()
+  expect(admin.cloud.trash).toEqual([])
+  await a.change((d) => ({ ...d, sessions: d.sessions.filter((s) => s.id !== 't1') }))
+  await a.change((d) => removeTeam(d, second.id))
+  await tick()
+  expect(a.db.sessions).toEqual([])
+  const of = (id: string) => admin.cloud.trash.find((t) => t.path.endsWith(id))!.group
+  await expect(admin.cloud.restore(of('t1'))).rejects.toThrow('Zuerst das Team')
+  expect(of('t2')).toBe(of(second.id))
+  await admin.cloud.restore(of(second.id))
+  await tick()
+  await admin.cloud.restore(of('t1'))
+  await tick()
+  expect(a.db.teams!.map((t) => t.name)).toEqual(['Mein Team', 'Zweites'])
+  expect(a.db.sessions.map((s) => s.id).sort()).toEqual(['t1', 't2'])
+  expect(admin.cloud.trash).toEqual([])
+  await admin.cloud.takeOver(admin.cloud.allTeams.find((t) => t.id === second.id)!)
+  await tick()
+  expect(admin.db.teams!.find((t) => t.id === second.id)).toMatchObject({ owner: 'admin', members: ['anna', 'admin'] })
+  expect(admin.db.sessions).toHaveLength(2)
+  expect(a.cloud.trash).toEqual([])
 })
 
 test('trainings written by others are checked; moving a training to another team keeps it', async () => {

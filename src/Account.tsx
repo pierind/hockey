@@ -1,15 +1,23 @@
 import { useState } from 'react'
-import type { Cloud } from './cloud'
+import type { Cloud, Trash } from './cloud'
 import { accountOf, shortName, validateDb } from './model'
 import type { Change } from './model'
 import type { TeamInfo } from './types'
+
+// e.g. «Team U13 mit 4 Trainings» or the names of deleted trainings.
+function trashLabel(items: Trash[]) {
+  const team = items.filter((t) => !t.path.includes('/trainings/')).map((t) => t.name)
+  const trainings = items.filter((t) => t.path.includes('/trainings/')).map((t) => t.name)
+  return team.length ? `Team «${team.join(', ')}» mit ${trainings.length} Trainings` : `Training «${trainings.join(', ')}»`
+}
 
 // Einstellungen of the hosted planner: central libraries, sharing the active team, the account.
 export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: TeamInfo; change: Change }) {
   const [status, setStatus] = useState('')
   const mine = team.owner === cloud.account
   const members = team.members ?? []
-  const setMembers = (list: string[]) => change((db) => ({ ...db, teams: (db.teams ?? []).map((t) => (t.id === team.id ? { ...t, members: list } : t)) })).catch(() => {})
+  const setTeam = (patch: Partial<TeamInfo>) => change((db) => ({ ...db, teams: (db.teams ?? []).map((t) => (t.id === team.id ? { ...t, ...patch } : t)) })).catch(() => {})
+  const setMembers = (list: string[]) => setTeam({ members: list })
   const attempt = (work: Promise<unknown>, done: string) => work.then(() => setStatus(done), (e: Error) => setStatus(`Fehlgeschlagen: ${e.message}`))
 
   return (
@@ -20,7 +28,11 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
         <ul>
           {members.map((m) => (
             <li key={m}>{mine ? m : shortName(m)}{m === team.owner && ' (Besitzer/in)'}{' '}
-              {mine && m !== team.owner && <button className="ghost danger" aria-label={`${m} entfernen`} onClick={() => setMembers(members.filter((x) => x !== m))}>Entfernen</button>}
+              {mine && m !== team.owner && <>
+                <button className="ghost" aria-label={`Team an ${m} übertragen`} onClick={() =>
+                  confirm(`«${team.name}» an ${m} übertragen? Nur ${m} kann das Team danach verwalten, löschen oder zurückgeben. Du bleibst Mitglied. Stimmt der Kontoname nicht, kann nur noch admin helfen.`) && setTeam({ owner: m })}>Besitz übertragen</button>
+                <button className="ghost danger" aria-label={`${m} entfernen`} onClick={() => setMembers(members.filter((x) => x !== m))}>Entfernen</button>
+              </>}
             </li>
           ))}
         </ul>
@@ -63,6 +75,29 @@ export function CloudSettings({ cloud, team, change }: { cloud: Cloud; team: Tea
           }} /></label>
         )}
       </fieldset>
+      {cloud.admin && (
+        <fieldset className="card">
+          <legend>Alle Teams</legend>
+          <p className="hint">Nur für admin. «Übernehmen» macht dich zur Besitzerin oder zum Besitzer; danach das Team oben rechts wählen und unter «Team teilen» verwalten oder weitergeben.</p>
+          <ul>
+            {cloud.allTeams.map((t) => (
+              <li key={t.id}><b>{t.name}</b> <span className="hint">– gehört {t.owner}, {t.members?.length} Mitglieder</span>{' '}
+                {t.owner !== cloud.account && <button className="ghost" aria-label={`${t.name} von ${t.owner} übernehmen`} onClick={() =>
+                  confirm(`«${t.name}» von ${t.owner} übernehmen? ${t.owner} bleibt Mitglied.`) && attempt(cloud.takeOver(t), `«${t.name}» übernommen.`)}>Übernehmen</button>}
+              </li>
+            ))}
+          </ul>
+          <h3>Gelöscht</h3>
+          {cloud.trash.length === 0 && <p className="empty">Nichts gelöscht.</p>}
+          <ul>
+            {[...new Set(cloud.trash.map((t) => t.group))].map((group) => [group, cloud.trash.filter((t) => t.group === group)] as const).map(([group, items]) => (
+              <li key={group}>{trashLabel(items)} <span className="hint">– von {items[0].by}, {new Date(items[0].at).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })}</span>{' '}
+                <button className="ghost" aria-label={`${trashLabel(items)} wiederherstellen`} onClick={() => attempt(cloud.restore(group), 'Wiederhergestellt.')}>Wiederherstellen</button>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
       <fieldset className="card">
         <legend>Konto «{cloud.account}»</legend>
         <form className="row" onSubmit={(e) => {

@@ -34,6 +34,13 @@ test.skipIf(!host)('access rules: stranger, member, owner', async () => {
   await no(ben.write('teams/start-anna', team(['anna', 'ben@club.ch', 'ben'])))
   await no(ben.remove('teams/start-anna'))
 
+  // the owner can hand the team to a member, nobody else can take it
+  await no(ben.write('teams/start-anna', team(['anna', 'ben@club.ch'], 'ben@club.ch')))
+  await no(anna.write('teams/start-anna', team(['anna', 'ben@club.ch'], 'ben')))
+  await anna.write('teams/start-anna', team(['anna', 'ben@club.ch'], 'ben@club.ch'))
+  await no(anna.write('teams/start-anna', team(['anna', 'ben@club.ch'])))
+  await ben.write('teams/start-anna', team(['anna', 'ben@club.ch']))
+
   // trainings: members only, and a change must build on the current version
   const path = 'teams/start-anna/trainings/t1'
   await anna.write(path, { json: '1', rev: 'r1', base: '' })
@@ -46,6 +53,18 @@ test.skipIf(!host)('access rules: stranger, member, owner', async () => {
   await ben.write('teams/start-anna', team(['anna'])) // leaves
   await no(ben.read(path))
   await anna.remove(path)
+
+  // admin takes over and restores; coaches only add to the trash
+  const copy = { group: 'g', path: 'teams/x', name: 'X', json: '{}', by: 'anna', at: '2026' }
+  await anna.write('trash/1', copy)
+  await no(ben.write('trash/2', copy)) // in someone else's name
+  await no(anna.read('trash/1'))
+  await admin.read('trash/1')
+  await admin.remove('trash/1')
+  await no(eve.write('teams/start-anna', team(['anna', 'ben'], 'ben')))
+  await admin.write('teams/start-anna', team(['anna', 'admin'], 'admin'))
+  await admin.write('teams/restored', team(['anna']))
+  await admin.write('teams/restored/trainings/t', { json: '1', rev: 'r', base: '' })
 
   // central libraries: signed-in coaches read, only admin writes
   await admin.write('libraries/lib/parts/1', { json: '[]' })

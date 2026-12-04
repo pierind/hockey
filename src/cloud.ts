@@ -2,7 +2,7 @@
 // Every record is its own Firestore document; Firestore keeps an offline copy and sends changes when there is a connection.
 import { initializeApp } from 'firebase/app'
 import { EmailAuthProvider, getAuth, onAuthStateChanged, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword } from 'firebase/auth'
-import { collection, deleteDoc, doc, getDocsFromServer, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, query, setDoc, where } from 'firebase/firestore'
+import { collection, deleteDoc, doc, getDocsFromServer, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, query, setDoc, where, writeBatch } from 'firebase/firestore'
 import type { CollectionReference, Query, QueryDocumentSnapshot } from 'firebase/firestore'
 import { load, remove, store } from './db'
 import { accountOf, migrateDrill, migrateDrills, newTeam, validateDb } from './model'
@@ -19,6 +19,8 @@ export const onAccount = (fn: (name: string | null) => void) => onAuthStateChang
 export const login = (name: string, password: string) => signInWithEmailAndPassword(auth, email(accountOf(name)), password)
 
 export type Library = { id: string; name: string; count: number; version: string; parts: number }
+// A deleted team or training. Everything deleted in one step has the same group and is restored together.
+export type Trash = { id: string; group: string; path: string; name: string; json: string; by: string; at: string }
 const MAX_BYTES = 1_000_000 // a Firestore document holds 1 MiB
 const bytes = (s: string) => new TextEncoder().encode(s).length
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
@@ -47,6 +49,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
   let closed = false
   let online = false // the server has confirmed the list of teams
   let refused = false // creating the first team failed; not tried again until reload
+  let firstTeam = `start-${account}`
   let dirty = true // something to show since the last onDb
 
   const list = <T,>(kind: string) => [...values].filter(([p, v]) => v && kindOf(p) === kind).map(([, v]) => v as T)
@@ -68,7 +71,15 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
     if (seen.has(path)) values.set(path, seen.get(path))
     else values.delete(path)
   }
-  function write(path: string, value: unknown) {
+  // Deletes a team or training and puts a copy in the trash, both or neither.
+  function discard(path: string, old: unknown, group: string) {
+    const batch = writeBatch(fs)
+    batch.set(doc(fs, `trash/${uid()}`), { group, path, name: (old as Session).title ?? (old as TeamInfo).name ?? '', json: JSON.stringify(old), by: account, at: new Date().toISOString() })
+    batch.delete(doc(fs, path))
+    return batch.commit()
+  }
+  function write(path: string, value: unknown, group?: string) {
+    const old = values.get(path)
     dirty = true
     if (value === undefined) { values.delete(path); seen.delete(path) }
     else { values.set(path, value); seen.set(path, value) }
@@ -79,7 +90,7 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
     const rev = uid()
     if (path.includes('/trainings/')) sent.set(path, rev)
     const data = kindOf(path) === 'teams' ? team : path.includes('/trainings/') ? { json, rev, base } : { json }
-    return (value === undefined ? deleteDoc(doc(fs, path)) : setDoc(doc(fs, path), data)).finally(() => {
+    return (value === undefined ? (group ? discard(path, old, group) : deleteDoc(doc(fs, path))) : setDoc(doc(fs, path), data)).finally(() => {
       busy.set(path, busy.get(path)! - 1)
       if (busy.get(path)) return
       busy.delete(path)
@@ -149,7 +160,16 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
 
   // Every account has a team. Only created once the server says there is none; the fixed id avoids doubles from two devices.
   function checkTeams() {
-    if (!closed && online && !refused && !list('teams').length) write(`teams/start-${account}`, { ...newTeam([], 'Mein Team'), id: `start-${account}`, owner: account, members: [account] }).catch((e) => { refused = true; fail(e) })
+    if (!closed && online && !refused && !list('teams').length) {
+      const id = firstTeam
+      write(`teams/${id}`, { ...newTeam([], 'Mein Team'), id, owner: account, members: [account] }).catch((e) => {
+        if (id !== `start-${account}`) { refused = true; return fail(e) }
+        // The old first team now belongs to another coach: start with a new one.
+        if (firstTeam === id) firstTeam = uid()
+        for (const m of [values, seen]) m.delete(`teams/${id}`)
+        checkTeams()
+      })
+    }
     watchTrainings()
   }
 
@@ -187,6 +207,8 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
     account,
     admin: account === 'admin', // the only account that may change central libraries, see firestore.rules
     libraries: [] as Library[],
+    allTeams: [] as TeamInfo[], // admin only
+    trash: [] as Trash[], // admin only, newest first
     selected,
     // Central drills this coach has not changed; they are not part of the coach's own data.
     isCentral: (id: string) => !values.has(`${own}/drills-${encodeURIComponent(id)}`),
@@ -205,9 +227,12 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       if (stuck) throw new Error(`«${stuck.title}» ist auch für ein Team, in dem du nicht bist, und ginge verloren. Zuerst dieses Training löschen oder den anderen Coach bitten, es nur seinem Team zuzuordnen.`)
       const shipped = new Set(central().map((d) => pathOf('drills', d)))
       const gone = [...a.keys()].filter((p) => !b.has(p)).reverse() // teams last: the rules check them for their trainings
+      const group = uid()
+      // Moved to another team is not deleted.
+      const deleted = (p: string) => kindOf(p) === 'teams' || (p.includes('/trainings/') && !next.sessions.some((s) => s.id === (a.get(p) as Session).id))
       const done = [
         ...changed.map(([p, x]) => write(p, kindOf(p) === 'teams' ? { owner: account, members: [account], ...(x as TeamInfo) } : x)),
-        ...gone.map((p) => write(p, shipped.has(p) ? null : undefined)),
+        ...gone.map((p) => write(p, shipped.has(p) ? null : undefined, deleted(p) ? group : undefined)),
       ]
       watchTrainings()
       emit()
@@ -246,6 +271,26 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       for (const part of (await getDocsFromServer(collection(fs, `libraries/${id}/parts`))).docs) await deleteDoc(part.ref)
     },
 
+    // Admin only: become owner of any team; from there it is managed like an own one.
+    takeOver: (t: TeamInfo) => setDoc(doc(fs, `teams/${t.id}`), { name: t.name, color: t.color, owner: account, members: [...new Set([...(t.members ?? []), account])] }),
+    // Admin only: puts everything deleted in one step back where it was.
+    async restore(group: string) {
+      const items = cloud.trash.filter((t) => t.group === group).sort((a, b) => a.path.length - b.path.length) // the team before its trainings
+      const teams = new Set(cloud.allTeams.map((t) => t.id))
+      for (const t of items) {
+        const [, team, , training] = t.path.split('/')
+        if (training) {
+          if (!teams.has(team)) throw new Error('Das Team gibt es nicht mehr. Zuerst das Team wiederherstellen.')
+          await setDoc(doc(fs, t.path), { json: t.json, rev: uid(), base: '' })
+        } else if (!teams.has(team)) {
+          const { id: _, ...data } = JSON.parse(t.json) as TeamInfo
+          await setDoc(doc(fs, t.path), data)
+          teams.add(team)
+        }
+        await deleteDoc(doc(fs, `trash/${t.id}`))
+      }
+    },
+
     async changePassword(old: string, next: string) {
       await reauthenticateWithCredential(auth.currentUser!, EmailAuthProvider.credential(email(account), old))
       await updatePassword(auth.currentUser!, next)
@@ -273,6 +318,19 @@ export function connect(account: string, onDb: (db: Db) => void, onStatus: (text
       dirty = true
       emit()
     }, fail),
+    // shortcut: loads the whole trash; add a limit or a clean-up if it ever holds thousands of entries.
+    ...(cloud.admin ? [
+      onSnapshot(collection(fs, 'teams'), (snap) => {
+        cloud.allTeams = snap.docs.map((d) => ({ ...(d.data() as TeamInfo), id: d.id })).sort((a, b) => a.name.localeCompare(b.name))
+        dirty = true
+        emit()
+      }, fail),
+      onSnapshot(collection(fs, 'trash'), (snap) => {
+        cloud.trash = snap.docs.map((d) => ({ ...(d.data() as Trash), id: d.id })).sort((a, b) => b.at.localeCompare(a.at))
+        dirty = true
+        emit()
+      }, fail),
+    ] : []),
   ]
   return cloud
 }
